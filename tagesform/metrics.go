@@ -26,15 +26,16 @@ type Sleep struct {
 	nap        bool
 }
 type Day struct {
-	Date            string   `json:"date"`
-	WearHours       float64  `json:"wear_hours"`
-	OffHours        float64  `json:"excluded_hours"` // Werte der vermutlich abgelegten Uhr
-	Steps           *int     `json:"steps"`
-	Complete        bool     `json:"complete"`
-	Sleep           *Sleep   `json:"sleep"`
-	NapMin          int      `json:"nap_min"`
-	RecoveryMorning *int     `json:"recovery_morning_pct"`
-	TSS             *float64 `json:"tss"`
+	Date            string         `json:"date"`
+	WearHours       float64        `json:"wear_hours"`
+	OffHours        float64        `json:"excluded_hours"` // Werte der vermutlich abgelegten Uhr
+	Steps           *int           `json:"steps"`
+	Complete        bool           `json:"complete"`
+	Sleep           *Sleep         `json:"sleep"`
+	NapMin          int            `json:"nap_min"`
+	RecoveryMorning *int           `json:"recovery_morning_pct"`
+	TSS             *float64       `json:"tss"`
+	Reps            map[string]int `json:"reps,omitempty"` // Übungszähler
 	morningNap      int
 }
 type Workout struct {
@@ -317,6 +318,13 @@ func buildReport(db *sql.DB, uid int64, days int, now time.Time, loc *time.Locat
 	for d := from; !d.After(today); d = d.AddDate(0, 0, 1) {
 		idx[d.Format(iso)] = len(r.Days)
 		r.Days = append(r.Days, Day{Date: d.Format(iso)})
+	}
+	reps, err := loadReps(db, uid, r.From, r.To)
+	if err != nil {
+		return nil, err
+	}
+	for i := range r.Days {
+		r.Days[i].Reps = reps[r.Days[i].Date]
 	}
 	for _, s := range act {
 		i, ok := idx[s.t.Format(iso)] // Ortszeit der Uhr, nicht des Servers

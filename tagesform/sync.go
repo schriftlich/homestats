@@ -129,7 +129,7 @@ func (a *app) disconnect(uid int64, wipe bool) error {
 		return err
 	}
 	if wipe {
-		for _, q := range []string{`DELETE FROM records WHERE user_id=?`, `DELETE FROM sync_state WHERE user_id=?`, `DELETE FROM checkins WHERE user_id=?`, `UPDATE users SET suunto_user='' WHERE id=?`} {
+		for _, q := range []string{`DELETE FROM records WHERE user_id=?`, `DELETE FROM sync_state WHERE user_id=?`, `DELETE FROM checkins WHERE user_id=?`, `DELETE FROM reps WHERE user_id=?`, `UPDATE users SET suunto_user='' WHERE id=?`} {
 			if _, err = tx.Exec(q, uid); err != nil {
 				return err
 			}

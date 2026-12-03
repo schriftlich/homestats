@@ -68,6 +68,7 @@ func (a *app) routes() http.Handler {
 		reply(w, 200, v)
 	})
 	auth("POST /api/checkin", a.checkin)
+	auth("POST /api/reps", a.addReps)
 	auth("POST /api/profile", a.profile)
 	auth("POST /api/suunto/connect", a.apiConnect)
 	auth("POST /api/suunto/disconnect", a.apiDisconnect)

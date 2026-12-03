@@ -239,6 +239,13 @@ func buildAdvice(r *Report, group, feel string, goal, target int, now time.Time,
 			}
 		}
 	}
+	// Über den Tag verteilte Übungen sind Krafttraining: Wer sie macht, braucht
+	// keinen zusätzlichen Kraftvorschlag.
+	for k := -wd; k <= 0; k++ {
+		if repTotal(D[n-1+k]) >= 30 && !(trained(k) && T[key(k)].strength) {
+			strengthWeek++
+		}
+	}
 	sum := func(a, b int) (m int) { // Tage a..b rückwärts, beide eingeschlossen
 		for k := a; k <= b; k++ {
 			if trained(-k) {
@@ -475,6 +482,23 @@ func buildAdvice(r *Report, group, feel string, goal, target int, now time.Time,
 		}
 		line(&a.LastWeek, "%s, zusammen %s%s.", times(cnt, "Trainingstag", "Trainingstage"), hm(mins), cmp)
 	}
+	reps := map[string]int{}
+	for k := -wd - 7; k < -wd; k++ {
+		if d := at(k); d != nil {
+			for e, v := range d.Reps {
+				reps[e] += v
+			}
+		}
+	}
+	var parts []string
+	for _, e := range exercises {
+		if reps[e] > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", reps[e], exerciseName[e]))
+		}
+	}
+	if len(parts) > 0 {
+		line(&a.LastWeek, "Zwischendurch: %s.", strings.Join(parts, ", "))
+	}
 	irregular, short := false, false
 	if len(sl) >= 3 {
 		short = avg(sl) < goal-45
@@ -566,6 +590,7 @@ func buildAdvice(r *Report, group, feel string, goal, target int, now time.Time,
 	} else {
 		line(&a.Patterns, "Für Zusammenhänge zwischen Training und Schlaf fehlen noch Vergleichsnächte: %d nach Training, %d ohne. Nötig sind je 10.", len(yes), len(no))
 	}
+	a.Patterns = append(a.Patterns, repPatterns(D, func(d string) bool { return T[d] != nil && T[d].hard })...)
 	return a
 }
 

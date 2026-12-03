@@ -23,6 +23,7 @@ var mcpTools = []map[string]any{
 	tool("schlaf", "Nächte mit Schlafdauer (ohne Wachzeit), Phasen, HRV und Puls im Schlaf."),
 	tool("erholung", "Suunto-Balance am Morgen je Tag sowie letzter belastbarer Wert. null heißt: keine belastbare Messung."),
 	tool("aktivitaet", "Schritte und Tragezeit je Tag. complete=false heißt: Uhr unter 10 Stunden getragen, Schritte sind unvollständig."),
+	tool("uebungen", "Selbst gezählte Klimmzüge, Liegestütze und Kniebeugen je Tag. Fehlender Tag heißt: nichts eingetragen."),
 	tool("training", "Workouts, Wochenbelastung (TSS) und gleitende Belastung."),
 }
 
@@ -162,6 +163,13 @@ func (a *app) mcpView(uid int64, name string, r *Report) map[string]any {
 	case "aktivitaet":
 		for _, d := range r.Days {
 			list = append(list, map[string]any{"tag": d.Date, "schritte": d.Steps, "tragezeit_h": d.WearHours, "ausgeschlossen_h": d.OffHours, "complete": d.Complete})
+		}
+		out["tage"] = list
+	case "uebungen":
+		for _, d := range r.Days {
+			if len(d.Reps) > 0 {
+				list = append(list, map[string]any{"tag": d.Date, "wiederholungen": d.Reps})
+			}
 		}
 		out["tage"] = list
 	case "training":

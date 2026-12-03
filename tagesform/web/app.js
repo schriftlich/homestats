@@ -62,7 +62,7 @@ function render(){const D=R.days;let i=D.findIndex(d=>d.date===sel);if(i<0)i=D.l
   bad.length>0&&h('div',{class:'card alert'},'Unlesbare Datensätze beim letzten Abruf: '+bad.map(e=>NAMES[e.stream]+' '+e.bad_lines).join(', ')),
   isToday&&R.data_age_hours>36&&h('div',{class:'card alert'},'Die letzten Uhrdaten sind von '+when(R.last_data)+'.')];
  const z=d.sleep,goal=S.user.sleep_goal,rec=d.recovery_morning_pct,ld=loadAt(i),mins=R.workouts.filter(w=>w.date===d.date).reduce((x,w)=>x+w.minutes,0);
- const body={tag:()=>[daybar,isToday&&coach(),
+ const body={tag:()=>[daybar,i>=D.length-8&&counters(d),isToday&&coach(),
    h('section',{class:'dials'},
     ring('Schlaf',z?String(Math.round(z.asleep_min/goal*100)):'–',z?'%':'',z?z.asleep_min/goal*100:null,'--sleep',z?hm(z.asleep_min)+' von '+hm(goal):'nicht erfasst','schlaf'),
     ring('Erholung',rec==null?'–':String(rec),rec==null?'':'%',rec,rec==null?'--track':zone(rec)[0],rec==null?'keine belastbare Messung':zone(rec)[1]+' · laut Uhr','erholung'),
@@ -82,6 +82,7 @@ function render(){const D=R.days;let i=D.findIndex(d=>d.date===sel);if(i<0)i=D.l
   belastung:()=>[daybar,h('section',{class:'card'},h('div',{class:'hero'},h('b',{},hm(weekMin(i))),h('span',{},'in den 7 Tagen bis hier · '+(than(ld.pct)?'Anstrengung '+than(ld.pct):'noch kein Vergleich'))),acts(R.workouts.filter(w=>w.date===d.date))),range,
    h('div',{class:'two'},chartCard('Training je Woche','Minuten der aufgezeichneten Trainings.',half(()=>bars(R.weeks.slice(-Math.ceil(days/7)-1).map(w=>({...w,date:w.week})),[['minutes','Minuten','--strain']],w=>w,v=>v,'min')),null,table(['Woche','Minuten','Anzahl'],[...R.weeks].reverse().map(w=>[w.week,w.minutes,w.count]))),
     chartCard('Schritte','Grau = unvollständig: heute oder unter 10 Stunden getragen.',half(()=>bars(cut,[['steps','Schritte','--strain']],d=>d.steps==null?null:d,v=>v,'',d=>d.complete?null:'--dim')),[['ganzer Tag','--strain'],['unvollständig','--dim']],table(['Tag','Schritte','Tragezeit','ausgeschlossen'],[...cut].reverse().map(d=>[dm(d.date),n(d.steps),n(d.wear_hours)+' h',n(d.excluded_hours)+' h'])))),
+   cut.some(d=>d.reps)&&h('div',{class:'two'},EX.map(([k,t])=>chartCard(t,'Wiederholungen je Tag.',half(()=>bars(cut,[[k,t,'--strain']],d=>d.reps?.[k]?d.reps:null,v=>v,'')),null,table(['Tag','Anzahl'],cut.filter(d=>d.reps?.[k]).reverse().map(d=>[dm(d.date),d.reps[k]]))))),
    h('section',{class:'card'},h('h2',{},'Trainings'),(w=>w.length?table(['Datum','Sportart','Dauer','km','Anstieg','Puls Ø','Puls max','Anstrengung'],w.map(w=>[when(w.start),w.sport,hm(w.minutes),w.km?n(w.km):'–',w.ascent_m?w.ascent_m+' m':'–',n(w.hr_avg),n(w.hr_max),EFF[w.effort]])):h('p',{class:'sub'},'Keine Trainings im Zeitraum.'))(R.workouts.filter(w=>w.date>=cut[0].date)))]}[tab]();
  show(top,nav,alerts.filter(Boolean),body.flat().filter(Boolean),h('p',{class:'sub foot'},'Kein Medizinprodukt. Werte der Uhr sind Schätzungen. Nicht mit Whoop verbunden.'))}
 
@@ -102,6 +103,13 @@ function week(){if(!A.group)return[ask()];const ul=v=>h('ul',{},v.map(x=>h('li',
   h('section',{class:'card'},h('h2',{},'Letzte Woche'),ul(A.last_week),h('p',{class:'focus'},h('b',{},'Eine Sache für diese Woche: '),A.focus)),
   h('section',{class:'card'},h('h2',{},'Letzte 30 Tage'),ul(A.month)),
   h('section',{class:'card'},h('h2',{},'Was zusammenhängt'),h('p',{class:'sub'},'Beobachtungen aus 90 Tagen, keine Ursachen.'),ul(A.patterns))]}
+// Übungszähler: jeder Tipp wird sofort gespeichert, die Zahl kommt vom Server zurück.
+const EX=[['klimmzug','Klimmzüge',[1,3,5]],['liegestuetz','Liegestütze',[1,5,10]],['kniebeuge','Kniebeugen',[1,5,10]]];
+let repQ=Promise.resolve();
+function counters(d){const err=h('p',{class:'err',role:'alert'}),rest=d.date===A.date&&(A.feel==='krank'||A.feel==='schmerzen');
+ return h('section',{class:'card reps'},h('h2',{},'Zwischendurch'),rest&&h('p',{class:'sub'},'Heute besser pausieren.'),EX.map(([k,t,steps])=>{const num=h('b',{},String(d.reps?.[k]||0)),un=h('button',{class:'ghost','aria-label':'Letzten Tipp bei '+t+' zurücknehmen',disabled:!d.reps?.[k],onclick:()=>tap({undo:true})},'↶');
+  const tap=v=>{err.textContent='';repQ=repQ.then(async()=>{try{const x=await api('reps',{date:d.date,kind:k,...v});num.textContent=x.total;un.disabled=!x.total;(d.reps=d.reps||{})[k]=x.total}catch(e){err.textContent='Nicht gespeichert: '+e.message}})};
+  return h('div',{class:'rep'},num,h('span',{},t),h('span',{class:'taps'},un,steps.map(x=>h('button',{'aria-label':x+' '+t+' zählen',onclick:()=>tap({n:x})},'+'+x))))}),err)}
 const cell=(l,v,u,sub)=>h('div',{class:'cell'},h('span',{class:'cap'},l),h('b',{},n(v),v!=null&&u&&h('i',{},' '+u)),h('small',{},sub));
 const acts=w=>w.length?h('div',{class:'acts'},w.map(x=>h('div',{class:'act'},h('span',{class:'pill'},x.minutes,h('i',{},'min')),h('div',{},h('b',{},x.sport),h('small',{},[x.start.slice(11),EFF[x.effort],x.km?n(x.km)+' km':'',x.hr_avg?'Puls '+x.hr_avg:''].filter(Boolean).join(' · ')))))):h('p',{class:'sub'},'Kein Training aufgezeichnet.');
 function stages(z){const all=z.awake_min+z.light_min+z.deep_min+z.rem_min;return h('div',{class:'stages'},[['Wach',z.awake_min,'--dim'],['Leicht',z.light_min,'--s2'],['Tief',z.deep_min,'--s1'],['REM',z.rem_min,'--s3']].map(([l,m,c])=>h('div',{class:'stage'},h('span',{},l),h('span',{class:'bar'},h('span',{style:`width:${m/all*100}%;background:var(${c})`})),h('b',{},Math.round(m/all*100)+' %'),h('span',{},hm(m)))))}
