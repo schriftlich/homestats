@@ -1,0 +1,40 @@
+manifestVersion: 1
+id: homestats-tagesform
+category: social
+name: Tagesform
+version: "0.1.0"
+tagline: Schlaf, Erholung und Training aus deiner Suunto-Uhr
+icon: https://raw.githubusercontent.com/schriftlich/homestats/main/homestats-tagesform/icon.svg
+description: >-
+  Dashboard für Suunto-Uhren: Schlaf, Erholung, Aktivität und Training, für
+  mehrere Personen mit getrennten Konten und eigener Suunto-Verbindung.
+
+
+  - Drei Ringe für Schlaf, Erholung und Belastung, Tag für Tag
+
+  - Persönliche Vergleichswerte statt fester Normwerte
+
+  - Erkennt Zeiten mit abgelegter Uhr und füllt keine Lücken auf
+
+  - Nur lesender MCP-Zugang für KI-Assistenten
+
+
+  Nutzt die inoffizielle Suunto-Schnittstelle über suuntool. Kein Medizinprodukt.
+releaseNotes: ""
+
+developer: schriftlich
+website: https://github.com/schriftlich/homestats
+dependencies: []
+repo: https://github.com/schriftlich/homestats
+support: https://github.com/schriftlich/homestats/issues
+
+port: 8747
+gallery: []
+path: ""
+
+defaultUsername: ""
+defaultPassword: ""
+deterministicPassword: true
+
+submitter: schriftlich
+submission: https://github.com/schriftlich/homestats

@@ -57,3 +57,16 @@ jobs:
         working-directory: tagger
       - name: Docker-Image bauen (ohne Push)
         run: docker build -t tagger-test tagger
+
+  test-tagesform:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.27.x"
+          cache-dependency-path: tagesform/go.sum
+      - run: go vet ./... && go test ./...
+        working-directory: tagesform
+      - name: Docker-Image bauen (ohne Push)
+        run: docker build -t tagesform-test tagesform

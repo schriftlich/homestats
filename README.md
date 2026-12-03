@@ -1,11 +1,12 @@
 # HomeStats – eigene Apps für Umbrel
 
-Dieses Repo ist ein **Umbrel Community App Store** mit vier Apps:
+Dieses Repo ist ein **Umbrel Community App Store** mit fünf Apps:
 
 - **Zählerstände** – Zählerstände für Gas, Wasser und Strom erfassen und auswerten: Verbrauch pro Monat, Kosten, Vorjahresvergleich und eine Hochrechnung gegen deine Abschläge (Nachzahlung oder Guthaben).
 - **Gemeindeverzeichnis** – Haushalte und Personen der Gemeinde pflegen, Mitgliederliste als PDF. Siehe [Gemeindeverzeichnis](#gemeindeverzeichnis).
 - **Bank-Import** – Kontoauszug (CSV) hochladen, Vorschau prüfen, Buchungen direkt in Firefly III oder Sure übernehmen. Siehe [Bank-Import](#bank-import).
 - **MP3-Tagger** – MeTube-Downloads sauber taggen und in Navidrome bzw. Audiobookshelf einsortieren. Siehe [MP3-Tagger](#mp3-tagger).
+- **Tagesform** – Suunto-Daten (Schlaf, Erholung, Aktivität, Training) für mehrere Personen, mit Zugang für KI-Assistenten per MCP. Siehe [Tagesform](#tagesform).
 
 ```
 umbrel-app-store.yml              Store-ID "homestats"
@@ -17,6 +18,8 @@ homestats-bankimport/             Umbrel-Paket Bank-Import
 bankimport/                       Quellcode Bank-Import (Flask) + Dockerfile
 homestats-tagger/                 Umbrel-Paket MP3-Tagger
 tagger/                           Quellcode MP3-Tagger (FastAPI, mutagen, Pillow) + Dockerfile
+homestats-tagesform/                Umbrel-Paket Tagesform
+tagesform/                          Quellcode Tagesform (Go, SQLite) + Dockerfile
 .github/workflows/                CI (Tests) und Releases (Multi-Arch-Images nach ghcr.io)
 docker-compose.dev.yml            Zählerstände lokal starten mit Beispieldaten
 ```
@@ -153,3 +156,27 @@ Die App hängt `~/umbrel/data/storage/downloads` als `/downloads` ein (wie MeTub
 - Lokal testen: `cd tagger && pip install -r requirements-dev.txt && python -m pytest -q` – die Erkennung wird gegen 236 echte MeTube-Titel geprüft (`tests/corpus.json`).
 - Lokal starten: `TAGGER_DOWNLOADS=/pfad/zu/downloads TAGGER_DATA_DIR=./data-dev uvicorn tagger.main:app --reload`
 - Release: Tag `tagger-v1.2.3` (Workflow „Release MP3-Tagger“). Beim ersten Release das Package `homestats-tagger` auf GitHub öffentlich stellen.
+
+## Tagesform
+
+Eigenes Dashboard für Suunto-Uhren, die mit der Suunto-App synchronisieren: `Uhr → Suunto-App → Suunto-Cloud → suuntool → SQLite → Dashboard / MCP`.
+
+- **Anmeldung:** Anders als die übrigen Apps läuft Tagesform ohne Umbrel-Anmeldung, aber mit eigenen Konten. So braucht ein Familienmitglied kein Umbrel-Passwort. Das erste Konto wird mit dem App-Passwort angelegt, das Umbrel anzeigt; weitere Personen über *Einstellungen → Familie*.
+- **Trennung:** Jede Person verbindet ihr eigenes Suunto-Konto und sieht nur eigene Daten. Wer den Umbrel verwaltet, kann technisch an die Datenbank gelangen.
+- **MCP:** *Einstellungen → Neues Token*. Adresse `http://umbrel.local:8747/mcp`, Header `Authorization: Bearer …`, nur lesend. Im LAN unverschlüsselt, von außen nur über VPN/Tailscale.
+- **Passwort vergessen:** `tagesform/passwort-link.py` auf dem Umbrel ausführen.
+- **Daten:** `~/umbrel/app-data/homestats-tagesform/data/db/`
+- Release: Tag `tagesform-v1.2.3` (Workflow „Release Tagesform“). Beim ersten Release das Package `homestats-tagesform` auf GitHub öffentlich stellen.
+
+**Auswertung:**
+- Schlaf = Tief + Leicht + REM, ohne Wachzeit, gezählt am Aufwachtag; Nickerchen getrennt.
+- Uhr abgelegt: ≥ 4 h ohne Schritte bei ≤ 6 bpm Pulsspanne und ohne erkannten Schlaf → ausgeschlossen. Das ist eine Heuristik.
+- Tag vollständig ab 10 h Tragezeit. Lücken bleiben leer.
+- Erholung: erster belastbarer Wert bis 2 h nach dem Aufwachen; Einzelmessungen zählen nicht.
+- HRV/Schlafpuls: 7 Tage gegen die eigenen 60 Tage davor; erst ab 3 bzw. 14 Nächten.
+- Belastung (TSS) erst nach 42 Tagen Vorlauf; nur aufgezeichnete Trainings.
+
+**Abruf:**
+Stündlich mit 4 Tagen Überlappung, täglich 45 Tage (verspätete Uhrdaten), beim ersten Mal 365 Tage. Fehler: Backoff bis 24 h,
+ein fehlgeschlagener Abruf wird nie teilweise übernommen. GPS wird nicht gespeichert. Das Suunto-Passwort wird nicht gespeichert.
+`suuntool` ist inoffiziell und kann ausfallen oder gegen Suuntos Bedingungen verstoßen.

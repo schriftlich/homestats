@@ -1,0 +1,7 @@
+.git
+.github
+umbrel
+*.md
+*_test.go
+data
+.env
