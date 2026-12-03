@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"math/rand"
 	"strings"
 	"testing"
 	"time"
@@ -61,12 +63,17 @@ func TestAdvice(t *testing.T) {
 		{"müde und kurz", "erwachsen", "", "ruhe", "mittel", "angespannter", tired},
 		{"heute trainiert", "erwachsen", "", "geschafft", "gut", "Für heute reicht es", based(rep(now, ok, many(map[int]Workout{0: run})))},
 		{"alte Daten", "erwachsen", "fit", "locker", "gering", "älter", stale},
+		{"Nacht noch unvollständig", "erwachsen", "", "normal", "gering", "vorläufig", func() *Report {
+			r := based(rep(now, []int{480, 480, 480, 200}, many(map[int]Workout{})))
+			r.Days[89].Sleep.t1 = now.Add(-10 * time.Minute)
+			return r
+		}()},
 		{"Jugend", "jugend", "fit", "normal", "gut", "Spaß", based(rep(now, ok, many(map[int]Workout{})))},
 		{"Jugend Schmerz", "jugend", "schmerzen", "ruhe", "gut", "Eltern", based(rep(now, ok, nil))},
 		{"ohne Angabe", "", "", "", "", "", rep(now, ok, nil)},
 		{"leer", "erwachsen", "", "locker", "gering", "keine Uhrdaten", func() *Report { r := rep(now, nil, nil); r.DataAgeHours = nil; return r }()},
 	} {
-		a := buildAdvice(c.r, c.group, c.feel, 480, 3, now, loc)
+		a := buildAdvice(c.r, c.group, c.feel, 480, 3, false, now, loc)
 		b, _ := json.Marshal(a)
 		if a.Level != c.level || a.Confidence != c.conf || !strings.Contains(string(b), c.text) {
 			t.Errorf("%s: %s", c.name, b)
@@ -81,7 +88,7 @@ func TestAdvice(t *testing.T) {
 	// Plan: nie zwei Vorschläge hintereinander, nie mehr als das Ziel.
 	for wd := 0; wd < 7; wd++ {
 		x := now.AddDate(0, 0, wd)
-		a := buildAdvice(based(rep(x, ok, many(map[int]Workout{}))), "erwachsen", "", 480, 4, x, loc)
+		a := buildAdvice(based(rep(x, ok, many(map[int]Workout{}))), "erwachsen", "", 480, 4, false, x, loc)
 		n := 0
 		for i, p := range a.Plan {
 			if p.State == "vorschlag" {
@@ -96,6 +103,9 @@ func TestAdvice(t *testing.T) {
 		}
 		if n > 4 {
 			t.Error("Plan zu voll", a.Plan)
+		}
+		if buildAdvice(based(rep(x, ok, nil)), "erwachsen", "", 480, 3, true, x, loc).Level != "locker" {
+			t.Error("nach Krankheit")
 		}
 		if a.Evening == "" || !strings.Contains(a.Evening, "22:30") {
 			t.Error(a.Evening)
@@ -171,5 +181,72 @@ func TestMigration(t *testing.T) {
 			t.Fatal("Migration", n)
 		}
 		db.Close()
+	}
+}
+
+// Spielt viele zufällige Lagen durch und prüft Regeln, die immer gelten müssen.
+func TestAdviceRules(t *testing.T) {
+	loc, _ := time.LoadLocation("Europe/Berlin")
+	rnd := rand.New(rand.NewSource(7))
+	feels := []string{"", "fit", "normal", "muede", "krank", "schmerzen"}
+	bad := map[string]int{}
+	check := func(ok bool, what string, a *Advice) {
+		if !ok {
+			if bad[what]++; bad[what] == 1 {
+				b, _ := json.Marshal(a)
+				t.Errorf("%s: %s", what, b)
+			}
+		}
+	}
+	for i := 0; i < 20000; i++ {
+		now := time.Date(2026, 1, 1+rnd.Intn(364), rnd.Intn(24), rnd.Intn(60), 0, 0, loc)
+		tr := map[int]Workout{}
+		for k, p := 0, rnd.Float64(); k < 89; k++ {
+			if rnd.Float64() < p {
+				m, e := 5+rnd.Intn(90), []string{"", "leicht", "mittel", "fordernd"}[rnd.Intn(4)]
+				tr[k] = Workout{Minutes: m, Sport: "Laufen", sportID: []int{1, 23, 58}[rnd.Intn(3)], Effort: e, RecoveryH: float64(rnd.Intn(60))}
+			}
+		}
+		r := rep(now, func() (v []int) {
+			for k := 0; k < rnd.Intn(80); k++ {
+				v = append(v, 200+rnd.Intn(350))
+			}
+			return
+		}(), tr)
+		if rnd.Intn(3) > 0 {
+			r.HRV = Baseline{Low: ptr(25 + rnd.Float64()*10), High: ptr(40.), NBase: 20, Position: "im"}
+			r.SleepHR = Baseline{Low: ptr(50.), High: ptr(55 + rnd.Float64()*10), NBase: 20, Position: "im"}
+		}
+		if rnd.Intn(6) == 0 {
+			r.DataAgeHours = ptr(80.)
+		}
+		feel, group, target, sick := feels[rnd.Intn(6)], []string{"erwachsen", "jugend"}[rnd.Intn(2)], 2+rnd.Intn(3), rnd.Intn(8) == 0
+		a := buildAdvice(r, group, feel, 480, target, sick, now, loc)
+		b, _ := json.Marshal(a)
+		s := string(b)
+		T := trainDays(r.Workouts)
+		train := a.Level == "normal" || a.Level == "fordernd" || a.Level == "locker"
+		ill := feel == "krank" || feel == "schmerzen"
+		check(!strings.Contains(s, ".."), "doppelter Punkt", a)
+		check(!strings.Contains(s, "TSS"), "Fachwort", a)
+		check(!ill || a.Level == "ruhe" && a.Safety != "", "krank", a)
+		check(!train || now.Hour() >= 5 && now.Hour() < 21, "Training nachts", a)
+		check(!(sick && !ill) || a.Level != "normal" && a.Level != "fordernd", "gleich nach Krankheit voll", a)
+		check(T[now.AddDate(0, 0, -1).Format(iso)] == nil || a.Level != "normal" && a.Level != "fordernd", "nach Trainingstag voll", a)
+		check(T[r.To] == nil || ill || a.Level == "geschafft", "heute trainiert", a)
+		check(a.Title != "" && a.What != "" && len(a.Plan) == 7, "leer", a)
+		check(group != "jugend" || !strings.Contains(s, "Kraft") && !strings.Contains(s, "Einheit"), "Jugend", a)
+		for k, p := range a.Plan {
+			check(p.State != "vorschlag" || k == 0 || a.Plan[k-1].State != "vorschlag" && a.Plan[k-1].State != "geschafft", "Plan ohne Pause", a)
+			check(!(p.Date == a.Date && p.State == "vorschlag") || train, "Plan widerspricht heute", a)
+			check(!(p.Date == a.Date && a.Level == "normal" && group == "erwachsen") || p.State == "vorschlag", "heute fehlt im Plan", a)
+		}
+		var h, m int
+		if n, _ := fmt.Sscanf(a.Evening, "Mit Licht aus gegen %d:%d", &h, &m); n == 2 && now.Hour() >= 18 && h >= 18 {
+			check(h*60+m >= now.Hour()*60+now.Minute(), "Bettzeit vorbei", a)
+		}
+	}
+	for k, v := range bad {
+		t.Log(k, v)
 	}
 }

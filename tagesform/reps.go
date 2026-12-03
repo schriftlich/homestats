@@ -160,10 +160,8 @@ func repPatterns(D []Day, hard func(date string) bool) []string {
 			out = append(out, fmt.Sprintf("Übungen und %s: zu wenige Nächte mit Messwert.", c.name))
 			continue
 		}
-		ma, va := meanVar(a)
-		mb, vb := meanVar(b)
-		diff, se := mb-ma, math.Sqrt(va/float64(len(a))+vb/float64(len(b)))
-		if math.Abs(diff) < c.min || math.Abs(diff) < 2.5*se {
+		diff, clear := compare(a, b, c.min)
+		if !clear {
 			out = append(out, fmt.Sprintf("Übungen und %s: kein klarer Unterschied.", c.name))
 			continue
 		}
@@ -185,4 +183,13 @@ func meanVar(v []float64) (m, s float64) {
 		s += (x - m) * (x - m)
 	}
 	return m, s / float64(len(v)-1)
+}
+
+// compare liefert b − a und ob der Unterschied groß genug und mehr als Zufallsschwankung ist.
+func compare(a, b []float64, least float64) (diff float64, clear bool) {
+	ma, va := meanVar(a)
+	mb, vb := meanVar(b)
+	diff = mb - ma
+	se := math.Sqrt(va/float64(len(a)) + vb/float64(len(b)))
+	return diff, math.Abs(diff) >= least && math.Abs(diff) >= 2.5*se
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -112,6 +113,7 @@ func (a *app) importDir(name, dir string) error {
 }
 
 func (a *app) static() http.Handler {
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
 	sub, _ := fs.Sub(webFS, "web")
 	return http.FileServerFS(sub)
 }
