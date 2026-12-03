@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS mcp_tokens(id INTEGER PRIMARY KEY, hash TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS sync_state(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, stream TEXT NOT NULL,
   last_try INTEGER NOT NULL DEFAULT 0, last_ok INTEGER NOT NULL DEFAULT 0, last_deep INTEGER NOT NULL DEFAULT 0,
   fails INTEGER NOT NULL DEFAULT 0, bad_lines INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', PRIMARY KEY(user_id,stream));
+CREATE TABLE IF NOT EXISTS checkins(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, date TEXT NOT NULL, feel TEXT NOT NULL, PRIMARY KEY(user_id,date));
 CREATE TABLE IF NOT EXISTS records(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, stream TEXT NOT NULL,
   k TEXT NOT NULL, ts INTEGER NOT NULL, raw TEXT NOT NULL, PRIMARY KEY(user_id,stream,k));
 CREATE INDEX IF NOT EXISTS records_ts ON records(user_id,stream,ts);
@@ -38,6 +39,18 @@ func openDB(path string) (*sql.DB, error) {
 	}
 	if _, err = db.Exec(schema); err != nil {
 		return nil, err
+	}
+	// Spalten, die nach 0.1.0 dazukamen.
+	for _, c := range [][2]string{{"age_group", "TEXT NOT NULL DEFAULT ''"}, {"train_days", "INTEGER NOT NULL DEFAULT 3"}} {
+		var n int
+		if err = db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('users') WHERE name=?`, c[0]).Scan(&n); err != nil {
+			return nil, err
+		}
+		if n == 0 {
+			if _, err = db.Exec("ALTER TABLE users ADD COLUMN " + c[0] + " " + c[1]); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return db, nil
 }

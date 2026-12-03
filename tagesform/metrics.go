@@ -35,6 +35,7 @@ type Day struct {
 	NapMin          int      `json:"nap_min"`
 	RecoveryMorning *int     `json:"recovery_morning_pct"`
 	TSS             *float64 `json:"tss"`
+	morningNap      int
 }
 type Workout struct {
 	Date        string   `json:"date"`
@@ -48,7 +49,9 @@ type Workout struct {
 	TSS         *float64 `json:"tss"`
 	TSSMethod   string   `json:"tss_method"`
 	RecoveryH   float64  `json:"suunto_recovery_hours"`
+	Effort      string   `json:"effort"` // leicht | mittel | fordernd | "" (ohne Pulsdaten)
 	startMillis int64
+	sportID     int
 }
 type Baseline struct {
 	Recent   *float64 `json:"recent_7d"`
@@ -352,6 +355,9 @@ func buildReport(db *sql.DB, uid int64, days int, now time.Time, loc *time.Locat
 		if s.nap {
 			if i, ok := idx[k]; ok {
 				r.Days[i].NapMin += s.AsleepMin
+				if s.t1.Hour() < 12 {
+					r.Days[i].morningNap += s.AsleepMin
+				}
 			}
 			continue
 		}
@@ -429,7 +435,7 @@ func addTraining(db *sql.DB, uid int64, r *Report, idx map[string]int, from, tod
 		lastW = t
 		k := t.Format(iso)
 		x := Workout{Date: k, Start: t.Format("2006-01-02T15:04"), Sport: sportName(w.ID), Minutes: int(math.Round(w.TotalTime / 60)),
-			Km: math.Round(w.TotalDistance/10) / 100, AscentM: int(w.TotalAscent), RecoveryH: math.Round(w.RecoveryTime/360) / 10, startMillis: ts}
+			Km: math.Round(w.TotalDistance/10) / 100, AscentM: int(w.TotalAscent), RecoveryH: math.Round(w.RecoveryTime/360) / 10, startMillis: ts, sportID: w.ID}
 		if w.Hr.WorkoutAvgHR > 0 {
 			x.HRAvg = ptr(int(w.Hr.WorkoutAvgHR))
 		}
@@ -447,6 +453,7 @@ func addTraining(db *sql.DB, uid int64, r *Report, idx map[string]int, from, tod
 			x.TSS, x.TSSMethod = ptr(math.Round(*w.Tss.V)), w.Tss.M
 			daily[k] += *w.Tss.V
 			weeks[wk].TSS += *w.Tss.V
+			x.Effort = effort(x.TSS, x.Minutes)
 		}
 		if _, ok := idx[k]; ok {
 			if x.TSS == nil {

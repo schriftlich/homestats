@@ -1,6 +1,6 @@
 'use strict';
 const root=document.getElementById('app'),tip=document.getElementById('tip');
-let S={},R=null,days=30,seq=0;
+let S={},R=null,A=null,days=30,seq=0;
 const DE=new Intl.NumberFormat('de-DE',{maximumFractionDigits:1}),n=v=>v==null?'–':DE.format(v);
 // Elemente immer über textContent: Daten können nie als HTML wirken.
 function h(tag,a,...kids){const e=document.createElement(tag);for(const[k,v]of Object.entries(a||{})){if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(v===true)e.setAttribute(k,'');else if(v!=null&&v!==false)e.setAttribute(k,v)}for(const c of kids.flat())if(c!=null&&c!==false)e.append(c);return e}
@@ -28,7 +28,7 @@ async function start(){
  dashboard()}
 
 let tab='tag',sel=null,N=[],onDash=false;
-const TABS=[['tag','Übersicht'],['schlaf','Schlaf'],['erholung','Erholung'],['belastung','Belastung']];
+const TABS=[['tag','Heute'],['woche','Woche'],['schlaf','Schlaf'],['erholung','Erholung'],['belastung','Training']];
 const WD=['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'];
 const dayName=d=>{const D=R.days,i=D.findIndex(x=>x.date===d);return i===D.length-1?'Heute':i===D.length-2?'Gestern':WD[new Date(d+'T12:00').getDay()]};
 // Farbstufen nach Whoop-Vorbild, angewendet auf die Suunto-Balance.
@@ -40,11 +40,14 @@ function ring(label,value,unit,pct,color,sub,target){const r=52,c=2*Math.PI*r,g=
  if(pct!=null&&pct>0)g.append(s('circle',{cx:60,cy:60,r,fill:'none',stroke:`var(${color})`,'stroke-width':8,'stroke-linecap':'round','stroke-dasharray':`${Math.min(1,pct/100)*c} ${c}`,transform:'rotate(-90 60 60)'}));
  return h('button',{class:'dial',onclick:()=>{tab=target;render()}},h('span',{class:'ring'},g,h('span',{class:'num'},h('b',{},value),unit&&h('i',{},unit))),h('span',{class:'cap'},label),h('small',{},sub))}
 
+// Anstrengung in Worten; intern aus Suuntos Trainingslast, ohne Puls keine Angabe.
+const EFF={leicht:'leicht',mittel:'mittel',fordernd:'fordernd','':'ohne Pulsdaten'};
+const than=p=>p==null?null:p>125?'mehr als gewohnt':p<75?'weniger als gewohnt':'ähnlich wie gewohnt';
 // 7-Tage-Belastung im Verhältnis zum Wochenschnitt der vier Wochen davor.
 function loadAt(i){const sum=(a,b)=>R.days.slice(Math.max(0,a),b).reduce((x,d)=>x+(d.tss||0),0),week=sum(i-6,i+1),usual=i>=34?sum(i-34,i-6)/4:null;return{week,usual,pct:usual?week/usual*100:null}}
 function usual(b,v){if(v==null||b.usual_median==null)return'noch kein Vergleich';return v<b.usual_low?'▼ unter üblich':v>b.usual_high?'▲ über üblich':'● wie üblich'}
 
-async function dashboard(){const my=++seq;onDash=true;try{const[st,r,x]=await Promise.all([api('status'),api('report?days='+Math.max(90,days)),api('report?days='+days)]);if(my!==seq)return;S=st;R=r;N=x.notes}catch(e){if(S.user)show(head('Tagesform'),h('div',{class:'card alert'},e.message,h('div',{class:'row'},h('button',{onclick:dashboard},'Erneut versuchen'))));return}
+async function dashboard(){const my=++seq;onDash=true;try{const[st,adv,r,x]=await Promise.all([api('status'),api('advice'),api('report?days='+Math.max(90,days)),api('report?days='+days)]);if(my!==seq)return;S=st;A=adv;R=r;N=x.notes}catch(e){if(S.user)show(head('Tagesform'),h('div',{class:'card alert'},e.message,h('div',{class:'row'},h('button',{onclick:dashboard},'Erneut versuchen'))));return}
  if(!S.user)return start();render()}
 
 function render(){const D=R.days;let i=D.findIndex(d=>d.date===sel);if(i<0)i=D.length-1;const d=D[i],cut=D.slice(-days),isToday=i===D.length-1;
@@ -58,32 +61,49 @@ function render(){const D=R.days;let i=D.findIndex(d=>d.date===sel);if(i<0)i=D.l
   errs.length>0&&S.user.connected&&h('div',{class:'card alert'},'Letzter Abruf mit Fehlern: '+errs.map(e=>NAMES[e.stream]+' ('+e.error+')').join(', ')),
   bad.length>0&&h('div',{class:'card alert'},'Unlesbare Datensätze beim letzten Abruf: '+bad.map(e=>NAMES[e.stream]+' '+e.bad_lines).join(', ')),
   isToday&&R.data_age_hours>36&&h('div',{class:'card alert'},'Die letzten Uhrdaten sind von '+when(R.last_data)+'.')];
- const z=d.sleep,goal=S.user.sleep_goal,rec=d.recovery_morning_pct,ld=loadAt(i);
- const body={tag:()=>[daybar,
+ const z=d.sleep,goal=S.user.sleep_goal,rec=d.recovery_morning_pct,ld=loadAt(i),mins=R.workouts.filter(w=>w.date===d.date).reduce((x,w)=>x+w.minutes,0);
+ const body={tag:()=>[daybar,isToday&&coach(),
    h('section',{class:'dials'},
     ring('Schlaf',z?String(Math.round(z.asleep_min/goal*100)):'–',z?'%':'',z?z.asleep_min/goal*100:null,'--sleep',z?hm(z.asleep_min)+' von '+hm(goal):'nicht erfasst','schlaf'),
-    ring('Erholung',rec==null?'–':String(rec),rec==null?'':'%',rec,rec==null?'--track':zone(rec)[0],rec==null?'keine belastbare Messung':zone(rec)[1]+' · am Morgen','erholung'),
-    ring('Belastung',d.tss==null?(R.workouts.some(w=>w.date===d.date)?'–':'0'):n(d.tss),'TSS',ld.pct,'--strain',ld.pct==null?n(Math.round(ld.week))+' TSS in 7 Tagen':'7 Tage: '+Math.round(ld.pct)+' % von üblich','belastung')),
-   h('h2',{class:'cap'},'Werte des Tages'),
-   h('section',{class:'monitor'},
+    ring('Erholung',rec==null?'–':String(rec),rec==null?'':'%',rec,rec==null?'--track':zone(rec)[0],rec==null?'keine belastbare Messung':zone(rec)[1]+' · laut Uhr','erholung'),
+    ring('Training',n(mins),'min',ld.pct,'--strain',than(ld.pct)?'7 Tage: '+than(ld.pct):'noch kein Vergleich','belastung')),
+   h('h2',{class:'cap'},'Aktivitäten'),acts(R.workouts.filter(w=>w.date===d.date)),
+   h('details',{},h('summary',{},'Messwerte und Datenlage'),h('section',{class:'monitor'},
     cell('HRV',z?.hrv_ms,'ms',usual(R.hrv,z?.hrv_ms)),cell('Puls im Schlaf',z?.sleep_hr_avg,'bpm',usual(R.sleep_hr,z?.sleep_hr_avg)),cell('Tiefster Puls',z?.sleep_hr_min,'bpm','im Schlaf'),
     cell('Schritte',d.steps,'',d.steps==null?'Uhr nicht getragen':d.complete?'ganzer Tag':isToday?'bisher heute':'nur '+n(d.wear_hours)+' h getragen')),
-   isToday&&h('section',{class:'coach'},h('h2',{class:'cap'},'Was deine Daten hergeben'),h('ul',{},N.map(x=>h('li',{},x))),h('small',{},'Letzte Uhrdaten '+when(R.last_data)+(R.recovery_now_pct==null?'':' · Erholung aktuell '+R.recovery_now_pct+' % ('+when(R.recovery_now_at)+')'))),
-   h('h2',{class:'cap'},'Aktivitäten'),acts(R.workouts.filter(w=>w.date===d.date))],
+   isToday&&h('section',{class:'coach'},h('h2',{class:'cap'},'Datenlage'),h('ul',{},N.map(x=>h('li',{},x))),h('small',{},'Letzte Uhrdaten '+when(R.last_data)+(R.recovery_now_pct==null?'':' · Erholung aktuell '+R.recovery_now_pct+' % ('+when(R.recovery_now_at)+')'))))],
+  woche:week,
   schlaf:()=>[daybar,h('section',{class:'card'},z?[h('div',{class:'hero'},h('b',{},hm(z.asleep_min)),h('span',{},z.start.slice(11)+' – '+z.end.slice(11)+' · Ziel '+hm(goal))),stages(z),d.nap_min>0&&h('p',{class:'sub'},'Nickerchen: '+d.nap_min+' min')]:h('p',{class:'sub'},'Für diesen Tag ist keine Nacht erfasst.'+(d.nap_min?' Nickerchen: '+d.nap_min+' min.':''))),range,
    chartCard('Schlafdauer','Stunden ohne Wachzeit, nach Aufwachtag. Lücke = nicht erfasst.',full(()=>bars(cut,[['deep_min','Tiefschlaf','--s1'],['light_min','Leicht','--s2'],['rem_min','REM','--s3']],d=>d.sleep,v=>v/60,'h')),[['Tiefschlaf','--s1'],['Leichtschlaf','--s2'],['REM','--s3']],
     table(['Aufwachtag','von – bis','Schlaf','wach','tief','leicht','REM','Suunto-Qualität','HRV','Puls Ø','Puls min','Nickerchen'],cut.filter(d=>d.sleep||d.nap_min).reverse().map(d=>{const x=d.sleep||{};return[dm(d.date),d.sleep?x.start.slice(11)+' – '+x.end.slice(11):'–',hm(x.asleep_min),n(x.awake_min),n(x.deep_min),n(x.light_min),n(x.rem_min),x.quality_pct==null?'–':x.quality_pct+' %',n(x.hrv_ms),n(x.sleep_hr_avg),n(x.sleep_hr_min),d.nap_min?d.nap_min+' min':'–']})))],
   erholung:()=>[daybar,h('section',{class:'card'},h('div',{class:'hero'},h('b',{},rec==null?'–':rec+' %'),h('span',{},rec==null?'keine belastbare Messung':zone(rec)[1]+' · Suunto-Balance nach dem Aufwachen'))),range,
    chartCard('Erholung am Morgen','Suunto-Balance, nicht der Whoop-Wert. Farbe: ab 67 % hoch, ab 34 % mittel.',full(()=>bars(cut,[['recovery_morning_pct','Erholung','--good']],d=>d.recovery_morning_pct==null?null:d,v=>v,'%',d=>zone(d.recovery_morning_pct)[0])),[['Hoch','--good'],['Mittel','--mid'],['Niedrig','--low']],table(['Tag','Erholung','Stufe'],cut.filter(d=>d.recovery_morning_pct!=null).reverse().map(d=>[dm(d.date),d.recovery_morning_pct+' %',zone(d.recovery_morning_pct)[1]]))),
    h('div',{class:'two'},chartCard('HRV','Millisekunden in der Nacht. Vergleiche nur mit dir selbst.',half(()=>line(cut,d=>d.sleep?.hrv_ms,'ms'))),chartCard('Puls im Schlaf','Durchschnitt je Nacht.',half(()=>line(cut,d=>d.sleep?.sleep_hr_avg,'bpm'))))],
-  belastung:()=>[daybar,h('section',{class:'card'},h('div',{class:'hero'},h('b',{},n(Math.round(ld.week))+' TSS'),h('span',{},'7 Tage bis zu diesem Tag · '+(ld.usual?'üblich '+n(Math.round(ld.usual))+' pro Woche':'noch kein Vergleichswert'))),acts(R.workouts.filter(w=>w.date===d.date))),range,
-   h('div',{class:'two'},chartCard('Belastung je Woche','Suunto-TSS der aufgezeichneten Trainings.',half(()=>bars(R.weeks.slice(-Math.ceil(days/7)-1).map(w=>({...w,date:w.week})),[['tss','TSS','--strain']],w=>w,v=>v,'TSS')),null,table(['Woche','TSS','Minuten','Anzahl'],[...R.weeks].reverse().map(w=>[w.week,n(w.tss),w.minutes,w.count]))),
+  belastung:()=>[daybar,h('section',{class:'card'},h('div',{class:'hero'},h('b',{},hm(weekMin(i))),h('span',{},'in den 7 Tagen bis hier · '+(than(ld.pct)?'Anstrengung '+than(ld.pct):'noch kein Vergleich'))),acts(R.workouts.filter(w=>w.date===d.date))),range,
+   h('div',{class:'two'},chartCard('Training je Woche','Minuten der aufgezeichneten Trainings.',half(()=>bars(R.weeks.slice(-Math.ceil(days/7)-1).map(w=>({...w,date:w.week})),[['minutes','Minuten','--strain']],w=>w,v=>v,'min')),null,table(['Woche','Minuten','Anzahl'],[...R.weeks].reverse().map(w=>[w.week,w.minutes,w.count]))),
     chartCard('Schritte','Grau = unvollständig: heute oder unter 10 Stunden getragen.',half(()=>bars(cut,[['steps','Schritte','--strain']],d=>d.steps==null?null:d,v=>v,'',d=>d.complete?null:'--dim')),[['ganzer Tag','--strain'],['unvollständig','--dim']],table(['Tag','Schritte','Tragezeit','ausgeschlossen'],[...cut].reverse().map(d=>[dm(d.date),n(d.steps),n(d.wear_hours)+' h',n(d.excluded_hours)+' h'])))),
-   h('section',{class:'card'},h('h2',{},'Trainings'),(w=>w.length?table(['Datum','Sportart','Dauer','km','Anstieg','Puls Ø','Puls max','TSS'],w.map(w=>[when(w.start),w.sport,hm(w.minutes),w.km?n(w.km):'–',w.ascent_m?w.ascent_m+' m':'–',n(w.hr_avg),n(w.hr_max),n(w.tss)])):h('p',{class:'sub'},'Keine Trainings im Zeitraum.'))(R.workouts.filter(w=>w.date>=cut[0].date)))]}[tab]();
+   h('section',{class:'card'},h('h2',{},'Trainings'),(w=>w.length?table(['Datum','Sportart','Dauer','km','Anstieg','Puls Ø','Puls max','Anstrengung'],w.map(w=>[when(w.start),w.sport,hm(w.minutes),w.km?n(w.km):'–',w.ascent_m?w.ascent_m+' m':'–',n(w.hr_avg),n(w.hr_max),EFF[w.effort]])):h('p',{class:'sub'},'Keine Trainings im Zeitraum.'))(R.workouts.filter(w=>w.date>=cut[0].date)))]}[tab]();
  show(top,nav,alerts.filter(Boolean),body.flat().filter(Boolean),h('p',{class:'sub foot'},'Kein Medizinprodukt. Werte der Uhr sind Schätzungen. Nicht mit Whoop verbunden.'))}
 
+const weekMin=i=>{const set=new Set(R.days.slice(Math.max(0,i-6),i+1).map(d=>d.date));return R.workouts.filter(w=>set.has(w.date)).reduce((x,w)=>x+w.minutes,0)};
+const LV={ruhe:['--low','Ruhe'],locker:['--mid','Locker'],normal:['--good','Normal'],fordernd:['--strain','Fordernd'],geschafft:['--good','Geschafft']};
+const FEEL=[['fit','Fit'],['normal','Normal'],['muede','Müde'],['krank','Krank'],['schmerzen','Schmerzen']];
+async function save(path,v){try{await api(path,v);await dashboard()}catch(e){alert(e.message)}}
+const ask=()=>h('section',{class:'coach now'},h('h2',{},'Für wen sind die Empfehlungen?'),h('p',{class:'sub'},'Kinder und Jugendliche bekommen andere Hinweise als Erwachsene.'),h('div',{class:'row'},h('button',{class:'main',onclick:()=>save('profile',{group:'erwachsen'})},'Erwachsen'),h('button',{class:'main',onclick:()=>save('profile',{group:'jugend'})},'Unter 18')));
+// Empfehlung des Tages: erst die Entscheidung, dann Grund und Sicherheit.
+function coach(){if(!A.group)return ask();const[c,l]=LV[A.level];
+ return h('section',{class:'coach now',style:`--lv:var(${c})`},h('span',{class:'lv'},h('i',{}),l),h('h2',{class:'big'},A.title),h('p',{class:'what'},A.what),A.safety&&h('p',{class:'safe'},A.safety),
+  A.tomorrow&&h('p',{},h('b',{},'Morgen: '),A.tomorrow),A.evening&&h('p',{},h('b',{},'Heute Abend: '),A.evening),
+  A.why.length>0&&[h('h3',{},'Warum?'),h('ul',{},A.why.map(x=>h('li',{},x)))],
+  h('small',{},'Sicherheit: '+A.confidence+'. '+A.missing),
+  h('h3',{},'Wie fühlst du dich heute?'),h('div',{class:'feel',role:'group','aria-label':'Befinden'},FEEL.map(([k,t])=>h('button',{'aria-pressed':String(A.feel===k),onclick:()=>save('checkin',{feel:A.feel===k?'':k})},t))))}
+function week(){if(!A.group)return[ask()];const ul=v=>h('ul',{},v.map(x=>h('li',{},x)));
+ return[h('section',{class:'card'},h('h2',{},'Deine Woche'),h('p',{class:'sub'},A.week_title),h('div',{class:'plan'},A.plan.map(p=>h('div',{class:'pd '+p.state+(p.date===A.date?' today':'')},h('b',{},WD[new Date(p.date+'T12:00').getDay()].slice(0,2)),h('span',{class:'mk','aria-hidden':'true'},p.state==='geschafft'?'✓':p.state==='vorschlag'?'○':''),h('span',{},p.text+(p.date===A.date?' · heute':''))))),A.group==='erwachsen'&&h('small',{},'Der Plan passt sich täglich an. Verpasstes wird nicht nachgeholt.')),
+  h('section',{class:'card'},h('h2',{},'Letzte Woche'),ul(A.last_week),h('p',{class:'focus'},h('b',{},'Eine Sache für diese Woche: '),A.focus)),
+  h('section',{class:'card'},h('h2',{},'Letzte 30 Tage'),ul(A.month)),
+  h('section',{class:'card'},h('h2',{},'Was zusammenhängt'),h('p',{class:'sub'},'Beobachtungen aus 90 Tagen, keine Ursachen.'),ul(A.patterns))]}
 const cell=(l,v,u,sub)=>h('div',{class:'cell'},h('span',{class:'cap'},l),h('b',{},n(v),v!=null&&u&&h('i',{},' '+u)),h('small',{},sub));
-const acts=w=>w.length?h('div',{class:'acts'},w.map(x=>h('div',{class:'act'},h('span',{class:'pill'},x.tss==null?'–':n(x.tss)),h('div',{},h('b',{},x.sport),h('small',{},[x.start.slice(11),hm(x.minutes),x.km?n(x.km)+' km':'',x.hr_avg?'Ø '+x.hr_avg+' bpm':'ohne Puls'].filter(Boolean).join(' · ')))))):h('p',{class:'sub'},'Kein Training aufgezeichnet.');
+const acts=w=>w.length?h('div',{class:'acts'},w.map(x=>h('div',{class:'act'},h('span',{class:'pill'},x.minutes,h('i',{},'min')),h('div',{},h('b',{},x.sport),h('small',{},[x.start.slice(11),EFF[x.effort],x.km?n(x.km)+' km':'',x.hr_avg?'Puls '+x.hr_avg:''].filter(Boolean).join(' · ')))))):h('p',{class:'sub'},'Kein Training aufgezeichnet.');
 function stages(z){const all=z.awake_min+z.light_min+z.deep_min+z.rem_min;return h('div',{class:'stages'},[['Wach',z.awake_min,'--dim'],['Leicht',z.light_min,'--s2'],['Tief',z.deep_min,'--s1'],['REM',z.rem_min,'--s3']].map(([l,m,c])=>h('div',{class:'stage'},h('span',{},l),h('span',{class:'bar'},h('span',{style:`width:${m/all*100}%;background:var(${c})`})),h('b',{},Math.round(m/all*100)+' %'),h('span',{},hm(m)))))}
 const NAMES={workouts:'Trainings',sleep:'Schlaf',recovery:'Erholung',activity:'Aktivität'};
 const table=(hd,rows)=>h('div',{class:'scroll',tabindex:0},h('table',{},h('thead',{},h('tr',{},hd.map(x=>h('th',{scope:'col'},x)))),h('tbody',{},rows.map(r=>h('tr',{},r.map(x=>h('td',{},String(x))))))));
@@ -120,10 +140,12 @@ async function settings(first){onDash=false;const u=S.user,connectBox=h('div',{c
  const tl=h('div'),out=h('div');const load=async()=>{const t=await api('tokens');tl.replaceChildren(...t.map(x=>h('div',{class:'row'},x.label+' · genutzt '+unix(x.last_used),h('button',{class:'danger',onclick:async()=>{await api('tokens/'+x.id,undefined,'DELETE');load()}},'Widerrufen'))))};
  lumo.append(tl,h('button',{onclick:async()=>{const t=await api('tokens',{Label:'Lumo'});out.replaceChildren(h('p',{class:'sub'},'Header für Lumo, wird nur jetzt angezeigt:'),h('code',{},'Authorization: Bearer '+t.token));load()}},'Neues Token erstellen'),out);
  const goalBox=h('div',{class:'card'},h('h2',{},'Schlafziel'),h('p',{class:'sub'},'Bestimmt, wann der Schlafring voll ist.'),h('select',{'aria-label':'Schlafziel',onchange:async e=>{await api('goal',{minutes:+e.target.value});u.sleep_goal=+e.target.value}},[...Array(15)].map((_,i)=>300+i*30).map(m=>h('option',{value:m,selected:m===u.sleep_goal},hm(m)))));
- const parts=[head('Einstellungen',true),connectBox,goalBox,lumo];
+ const recBox=h('div',{class:'card'},h('h2',{},'Empfehlungen'),!u.admin&&u.group==='jugend'?h('p',{class:'sub'},'Eingestellt für unter 18 Jahre.'):h('label',{},'Altersgruppe',h('select',{onchange:async e=>{try{await api('profile',{group:e.target.value});u.group=e.target.value;settings()}catch(x){alert(x.message)}}},[['','Bitte wählen'],['erwachsen','Erwachsen'],['jugend','Unter 18']].map(([k,t])=>h('option',{value:k,disabled:!k,selected:k===u.group},t)))),
+  u.group==='erwachsen'&&h('label',{},'Trainingstage pro Woche',h('select',{onchange:async e=>{try{await api('profile',{traindays:+e.target.value});u.train_days=+e.target.value}catch(x){alert(x.message)}}},[[2,'2'],[3,'3, ein vierter ist freiwillig'],[4,'4']].map(([k,t])=>h('option',{value:k,selected:k===u.train_days},t)))));
+ const parts=[head('Einstellungen',true),connectBox,recBox,goalBox,lumo];
  if(u.admin){const ul=h('div'),io=h('div'),box=h('div',{class:'card'},h('h2',{},'Familie'),h('p',{class:'sub'},'Jede Person hat ein eigenes Konto und sieht nur eigene Daten. Links gelten 7 Tage und einmal.'));
   const link=async reset=>{const c=await api('invites',{Reset:reset});io.replaceChildren(h('p',{class:'sub'},reset?'Link zum Zurücksetzen des Passworts:':'Einladungslink:'),h('code',{},location.origin+'/#einladung='+c.code))};
-  api('users').then(x=>ul.replaceChildren(...x.map(p=>h('div',{class:'row'},p.name+(p.self?' (du)':''),!p.self&&h('button',{onclick:()=>link(p.id)},'Passwort-Link')||'')))).catch(()=>{});
+  api('users').then(x=>ul.replaceChildren(...x.map(p=>h('div',{class:'row'},p.name+(p.self?' (du)':''),!p.self&&h('select',{'aria-label':'Altersgruppe von '+p.name,onchange:async e=>{try{await api('profile',{id:p.id,group:e.target.value})}catch(x){alert(x.message)}}},[['','Alter?'],['erwachsen','Erwachsen'],['jugend','Unter 18']].map(([k,t])=>h('option',{value:k,disabled:!k,selected:k===p.group},t)))||'',!p.self&&h('button',{onclick:()=>link(p.id)},'Passwort-Link')||'')))).catch(()=>{});
   box.append(ul,h('button',{class:'main',onclick:()=>link(null)},'Person einladen'),io);parts.push(box)}
  parts.push(h('div',{class:'card'},h('h2',{},'Konto'),h('h3',{},'Passwort ändern'),form([['old','Bisheriges Passwort','password','current-password'],['new','Neues Passwort','password','new-password',PWH]],'Passwort ändern',async v=>{await api('password',v);alert('Passwort geändert. Andere Geräte wurden abgemeldet.')},''),
   h('details',{},h('summary',{},'Daten oder Konto löschen'),h('h3',{},'Nur Gesundheitsdaten löschen'),form([['password','Passwort','password','current-password']],'Daten endgültig löschen',async v=>{if(confirm('Alle deine Gesundheitsdaten hier endgültig löschen?')){await api('suunto/disconnect',{wipe:true,...v});start()}},'danger'),h('h3',{},'Konto löschen'),form([['password','Passwort','password','current-password']],'Konto endgültig löschen',async v=>{if(confirm('Konto und alle Daten endgültig löschen?')){await api('account/delete',v);start()}},'danger')),

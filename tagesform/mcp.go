@@ -18,6 +18,7 @@ type rpcMsg struct {
 }
 
 var mcpTools = []map[string]any{
+	tool("empfehlung", "Empfehlung für heute, Wochenplan, Rückblick und beobachtete Zusammenhänge in Alltagssprache, mit Gründen und Sicherheit. Bei Fragen nach Training, Pause, Woche oder Tagesform immer zuerst aufrufen. Der Parameter tage hat hier keine Wirkung."),
 	tool("gesundheit_ueberblick", "Überblick mit Datenstand, persönlichen Vergleichswerten und Hinweisen zur Datenqualität. Immer zuerst aufrufen."),
 	tool("schlaf", "Nächte mit Schlafdauer (ohne Wachzeit), Phasen, HRV und Puls im Schlaf."),
 	tool("erholung", "Suunto-Balance am Morgen je Tag sowie letzter belastbarer Wert. null heißt: keine belastbare Messung."),
@@ -94,7 +95,7 @@ func (a *app) mcpCall(uid int64, m rpcMsg) (any, int, string) {
 		}
 		return map[string]any{"protocolVersion": v, "capabilities": map[string]any{"tools": map[string]any{}},
 			"serverInfo":   map[string]any{"name": "tagesform", "version": version},
-			"instructions": "Eigene Suunto-Gesundheitsdaten, nur lesend. Fehlende Werte (null) nicht schätzen. Datenalter und Zahl der erfassten Nächte immer mitnennen. Keine Diagnosen stellen."}, 0, ""
+			"instructions": "Eigene Suunto-Gesundheitsdaten, nur lesend. Fehlende Werte (null) nicht schätzen. Datenalter und Zahl der erfassten Nächte immer mitnennen. Keine Diagnosen stellen. Trainingsempfehlungen nur aus dem Werkzeug empfehlung übernehmen, samt Sicherheit und Gründen; keine eigenen oder strengeren erfinden. Alltagssprache statt TSS verwenden. Bei group=jugend keine Leistungs-, Kalorien- oder Gewichtsziele nennen."}, 0, ""
 	case "ping":
 		return map[string]any{}, 0, ""
 	case "tools/list":
@@ -108,6 +109,14 @@ func (a *app) mcpCall(uid int64, m rpcMsg) (any, int, string) {
 		}
 		if json.Unmarshal(m.Params, &p) != nil {
 			return nil, -32602, "Invalid params"
+		}
+		if p.Name == "empfehlung" {
+			v, err := a.advice(uid)
+			if err != nil {
+				return nil, -32603, "Auswertung fehlgeschlagen"
+			}
+			j, _ := json.Marshal(v)
+			return map[string]any{"content": []any{map[string]any{"type": "text", "text": string(j)}}, "isError": false}, 0, ""
 		}
 		d := 30
 		if p.Args.Tage != nil {

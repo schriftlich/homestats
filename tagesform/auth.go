@@ -21,6 +21,8 @@ type user struct {
 	Connected  bool
 	SuuntoUser string
 	SleepGoal  int
+	Group      string
+	TrainDays  int
 }
 
 func newToken() (plain, hash string) {
@@ -95,8 +97,8 @@ func (a *app) current(r *http.Request) *user {
 		return nil
 	}
 	var u user
-	if a.db.QueryRow(`SELECT u.id,u.name,u.admin,u.connected,u.suunto_user,u.sleep_goal FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.hash=? AND s.expires>?`,
-		hashToken(c.Value), time.Now().Unix()).Scan(&u.ID, &u.Name, &u.Admin, &u.Connected, &u.SuuntoUser, &u.SleepGoal) != nil {
+	if a.db.QueryRow(`SELECT u.id,u.name,u.admin,u.connected,u.suunto_user,u.sleep_goal,u.age_group,u.train_days FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.hash=? AND s.expires>?`,
+		hashToken(c.Value), time.Now().Unix()).Scan(&u.ID, &u.Name, &u.Admin, &u.Connected, &u.SuuntoUser, &u.SleepGoal, &u.Group, &u.TrainDays) != nil {
 		return nil
 	}
 	return &u

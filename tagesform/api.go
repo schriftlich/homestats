@@ -59,6 +59,16 @@ func (a *app) routes() http.Handler {
 		reply(w, 200, 1)
 	})
 	auth("GET /api/report", a.report)
+	auth("GET /api/advice", func(w http.ResponseWriter, r *http.Request, u *user) {
+		v, err := a.advice(u.ID)
+		if err != nil {
+			fail(w, 500, "Auswertung fehlgeschlagen")
+			return
+		}
+		reply(w, 200, v)
+	})
+	auth("POST /api/checkin", a.checkin)
+	auth("POST /api/profile", a.profile)
 	auth("POST /api/suunto/connect", a.apiConnect)
 	auth("POST /api/suunto/disconnect", a.apiDisconnect)
 	auth("POST /api/sync", func(w http.ResponseWriter, r *http.Request, u *user) {
@@ -139,7 +149,7 @@ func (a *app) status(w http.ResponseWriter, r *http.Request) {
 	}
 	out := map[string]any{"setup": n == 0, "version": version}
 	if u := a.current(r); u != nil {
-		out["user"] = map[string]any{"name": u.Name, "admin": u.Admin, "connected": u.Connected, "had_connection": u.SuuntoUser != "", "sleep_goal": u.SleepGoal}
+		out["user"] = map[string]any{"name": u.Name, "admin": u.Admin, "connected": u.Connected, "had_connection": u.SuuntoUser != "", "sleep_goal": u.SleepGoal, "group": u.Group, "train_days": u.TrainDays}
 		out["sync"] = a.syncInfo(u.ID)
 	}
 	reply(w, 200, out)
@@ -414,12 +424,13 @@ func (a *app) listUsers(w http.ResponseWriter, _ *http.Request, u *user) {
 	}
 	// Nur Namen – keine Gesundheitsdaten anderer Personen.
 	type row struct {
-		ID   int64  `json:"id"`
-		Name string `json:"name"`
-		Self bool   `json:"self"`
+		ID    int64  `json:"id"`
+		Name  string `json:"name"`
+		Self  bool   `json:"self"`
+		Group string `json:"group"`
 	}
 	out := []row{}
-	rows, err := a.db.Query(`SELECT id,name FROM users ORDER BY id`)
+	rows, err := a.db.Query(`SELECT id,name,age_group FROM users ORDER BY id`)
 	if err != nil {
 		fail(w, 500, "Datenbankfehler")
 		return
@@ -427,7 +438,7 @@ func (a *app) listUsers(w http.ResponseWriter, _ *http.Request, u *user) {
 	defer rows.Close()
 	for rows.Next() {
 		var x row
-		_ = rows.Scan(&x.ID, &x.Name)
+		_ = rows.Scan(&x.ID, &x.Name, &x.Group)
 		x.Self = x.ID == u.ID
 		out = append(out, x)
 	}
@@ -451,4 +462,67 @@ func (a *app) addInvite(w http.ResponseWriter, r *http.Request, u *user) {
 		return
 	}
 	reply(w, 200, map[string]string{"code": plain})
+}
+
+// checkin speichert das heutige Befinden; leer nimmt die Angabe zurück.
+func (a *app) checkin(w http.ResponseWriter, r *http.Request, u *user) {
+	var c struct{ Feel string }
+	if !body(w, r, &c) {
+		return
+	}
+	d := a.now().In(a.loc).Format(iso)
+	var err error
+	if c.Feel == "" {
+		_, err = a.db.Exec(`DELETE FROM checkins WHERE user_id=? AND date=?`, u.ID, d)
+	} else if feels[c.Feel] {
+		_, err = a.db.Exec(`INSERT INTO checkins VALUES(?,?,?) ON CONFLICT DO UPDATE SET feel=excluded.feel`, u.ID, d, c.Feel)
+	} else {
+		fail(w, 400, "unbekannte Angabe")
+		return
+	}
+	if err != nil {
+		fail(w, 500, "Datenbankfehler")
+		return
+	}
+	reply(w, 200, 1)
+}
+
+// profile setzt Altersgruppe und Wochenziel. Wer als jugendlich eingestuft ist,
+// kann das nicht selbst ändern; die Verwaltung darf es für alle.
+func (a *app) profile(w http.ResponseWriter, r *http.Request, u *user) {
+	var c struct {
+		ID        int64
+		Group     string
+		TrainDays int
+	}
+	if !body(w, r, &c) {
+		return
+	}
+	id := u.ID
+	if c.ID != 0 && c.ID != u.ID {
+		if !u.Admin {
+			fail(w, 403, "nur für die Verwaltung")
+			return
+		}
+		id = c.ID
+	}
+	var err error
+	switch {
+	case c.Group == "erwachsen" || c.Group == "jugend":
+		if c.Group == "erwachsen" && u.Group == "jugend" && !u.Admin {
+			fail(w, 403, "Das kann nur das Verwalterkonto ändern")
+			return
+		}
+		_, err = a.db.Exec(`UPDATE users SET age_group=?1, sleep_goal=CASE WHEN ?1='jugend' AND sleep_goal=480 THEN 540 ELSE sleep_goal END WHERE id=?2`, c.Group, id)
+	case c.TrainDays >= 2 && c.TrainDays <= 4:
+		_, err = a.db.Exec(`UPDATE users SET train_days=? WHERE id=?`, c.TrainDays, id)
+	default:
+		fail(w, 400, "ungültige Angabe")
+		return
+	}
+	if err != nil {
+		fail(w, 500, "Datenbankfehler")
+		return
+	}
+	reply(w, 200, 1)
 }
