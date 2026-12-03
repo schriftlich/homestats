@@ -20,7 +20,14 @@ description: >-
 
 
   Nutzt die inoffizielle Suunto-Schnittstelle über suuntool. Kein Medizinprodukt.
-releaseNotes: ""
+releaseNotes: >-
+  - Erste Version: Schlaf, Erholung, Belastung
+
+
+  - Getrennte Konten je Person mit eigener Suunto-Verbindung
+
+
+  - Nur lesender MCP-Zugang
 
 developer: schriftlich
 website: https://github.com/schriftlich/homestats
