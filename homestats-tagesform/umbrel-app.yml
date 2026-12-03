@@ -2,7 +2,7 @@ manifestVersion: 1
 id: homestats-tagesform
 category: social
 name: Tagesform
-version: "0.1.0"
+version: "0.2.0"
 tagline: Schlaf, Erholung und Training aus deiner Suunto-Uhr
 icon: https://raw.githubusercontent.com/schriftlich/homestats/main/homestats-tagesform/icon.svg
 description: >-
@@ -21,13 +21,22 @@ description: >-
 
   Nutzt die inoffizielle Suunto-Schnittstelle über suuntool. Kein Medizinprodukt.
 releaseNotes: >-
-  - Erste Version: Schlaf, Erholung, Belastung
+  - Empfehlung für heute mit Begründung, in Alltagssprache
 
 
-  - Getrennte Konten je Person mit eigener Suunto-Verbindung
+  - Wochenplan, Rückblick und beobachtete Zusammenhänge
 
 
-  - Nur lesender MCP-Zugang
+  - Befinden antippen; bei krank oder Schmerzen kein Trainingsvorschlag
+
+
+  - Zähler für Klimmzüge, Liegestütze und Kniebeugen
+
+
+  - Eigene Hinweise für unter 18-Jährige
+
+
+  - Minuten und Anstrengung statt TSS
 
 developer: schriftlich
 website: https://github.com/schriftlich/homestats

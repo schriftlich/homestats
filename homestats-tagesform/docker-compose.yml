@@ -11,7 +11,7 @@ services:
 
   web:
     # Wird von .github/workflows/release-tagesform.yml beim Release auf Tag + Digest gesetzt.
-    image: ghcr.io/schriftlich/homestats-tagesform:0.1.0@sha256:c3ec8be35e736ff31e2d7dc1780730a0b2fc5f905b6aef60eedfd6de8cdd93d6
+    image: ghcr.io/schriftlich/homestats-tagesform:0.2.0@sha256:eba509cc4689a1842161de173e2f90e33cce681d9ccac0a096a64928f37c6004
     user: "1000:1000"
     init: true
     restart: on-failure
