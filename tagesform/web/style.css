@@ -5,7 +5,7 @@ main{max-width:960px;margin:0 auto;padding:14px 16px 100px}
 h1{font-size:22px;margin:0;margin-right:auto}h2{font-size:17px;margin:0 0 2px}h3{font-size:15px;margin:18px 0 6px}p{margin:0 0 10px}
 .sub,small{color:var(--ink2);font-size:14px}small{display:block}
 .cap{font-size:13px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--ink2)}h2.cap{margin:26px 0 10px;color:var(--ink)}
-header{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}.brand{margin-right:auto;font-weight:700;font-size:18px}
+header{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}.brand{margin-right:auto;font-weight:700;font-size:18px}header.top{row-gap:0}.stand{flex-basis:100%;font-size:13px;color:var(--ink2);margin-top:-6px}.stand.alt{color:var(--mid)}
 button,select,input{font:inherit;color:inherit;border:1px solid var(--axis);background:var(--raised);border-radius:10px;padding:8px 14px;min-height:44px}
 button{cursor:pointer;touch-action:manipulation}button.main{background:var(--accent);color:var(--onaccent);border-color:var(--accent);font-weight:700}button.danger{color:var(--bad)}button.ghost{background:none;border-color:transparent;padding:8px;color:var(--ink2)}
 button:disabled{opacity:.4;cursor:default}:focus-visible{outline:3px solid var(--strain);outline-offset:2px}
