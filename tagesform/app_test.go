@@ -300,3 +300,49 @@ func TestBadLines(t *testing.T) {
 		t.Fatal("Formatwechsel nicht erkannt")
 	}
 }
+
+func TestSyncAlarm(t *testing.T) {
+	a := testApp(t)
+	addUser(t, a, 1)
+	now := a.now()
+	set := func(stream string, fails int, lastOK time.Time, msg string) {
+		ok := int64(0)
+		if !lastOK.IsZero() {
+			ok = lastOK.Unix()
+		}
+		if _, err := a.db.Exec(`INSERT INTO sync_state(user_id,stream,last_ok,fails,error) VALUES(1,?,?,?,?)
+		 ON CONFLICT DO UPDATE SET last_ok=excluded.last_ok,fails=excluded.fails,error=excluded.error`, stream, ok, fails, msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := a.db.Exec(`UPDATE users SET connected=1 WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	set("sleep", 5, now.Add(-30*time.Hour), errNet.Error())
+	if x := a.alarm(1, now); x == nil || x.Cause != "netz" || !strings.Contains(x.Text, "30 Stunden") {
+		t.Fatal("Netzausfall", x)
+	}
+	set("recovery", 4, now.Add(-72*time.Hour), "suuntool-Fehler (Code 9)")
+	if x := a.alarm(1, now); x == nil || x.Cause != "suunto" || !strings.Contains(x.Text, "3 Tagen") || !strings.Contains(x.Text, "Code 9") {
+		t.Fatal("Suunto-Ausfall", x)
+	}
+	set("recovery", 0, now, "")
+	set("sleep", 2, now.Add(-30*time.Hour), errNet.Error()) // zu wenige Versuche
+	if x := a.alarm(1, now); x != nil {
+		t.Fatal("Fehlalarm bei wenigen Versuchen", x)
+	}
+	set("sleep", 9, now.Add(-2*time.Hour), errNet.Error()) // letzter Erfolg zu frisch
+	if x := a.alarm(1, now); x != nil {
+		t.Fatal("Fehlalarm kurz nach Erfolg", x)
+	}
+	set("sleep", 3, time.Time{}, "Suunto verweigert den Zugriff")
+	if x := a.alarm(1, now); x == nil || !strings.Contains(x.Text, "Noch kein Abruf") {
+		t.Fatal("nie erfolgreich", x)
+	}
+	if _, err := a.db.Exec(`UPDATE users SET connected=0 WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	if x := a.alarm(1, now); x != nil {
+		t.Fatal("Alarm trotz getrennter Verbindung", x)
+	}
+}

@@ -143,6 +143,7 @@ func (a *app) mcpView(uid int64, name string, r *Report) map[string]any {
 	switch name {
 	case "gesundheit_ueberblick":
 		out["hinweise"], out["hrv_ms"], out["puls_im_schlaf_bpm"], out["abruf"] = r.Notes, r.HRV, r.SleepHR, a.syncInfo(uid)
+		out["abruf_gestoert"] = a.alarm(uid, a.now())
 		out["erfasste_naechte"], out["vollstaendige_tage"], out["tage"] = r.SleepNights, r.CompleteDays, len(r.Days)
 		out["erholung_aktuell_prozent"], out["erholung_gemessen_um"], out["tage_seit_training"] = r.RecoveryNow, r.RecoveryNowAt, r.DaysSinceTrain
 		return out

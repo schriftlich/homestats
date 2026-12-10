@@ -152,6 +152,7 @@ func (a *app) status(w http.ResponseWriter, r *http.Request) {
 	if u := a.current(r); u != nil {
 		out["user"] = map[string]any{"name": u.Name, "admin": u.Admin, "connected": u.Connected, "had_connection": u.SuuntoUser != "", "sleep_goal": u.SleepGoal, "group": u.Group, "train_days": u.TrainDays}
 		out["sync"] = a.syncInfo(u.ID)
+		out["alarm"] = a.alarm(u.ID, a.now())
 	}
 	reply(w, 200, out)
 }

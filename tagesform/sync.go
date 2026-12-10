@@ -35,7 +35,10 @@ func (a *app) suuntool(ctx context.Context, uid int64, session string, args ...s
 	return c
 }
 
-var errAuth = errors.New("Suunto-Anmeldung abgelaufen – bitte in den Einstellungen neu verbinden")
+var (
+	errAuth = errors.New("Suunto-Anmeldung abgelaufen – bitte in den Einstellungen neu verbinden")
+	errNet  = errors.New("Suunto nicht erreichbar (Netzwerk)")
+)
 
 // Fehlertexte von suuntool werden nicht weitergereicht (können E-Mail enthalten).
 func toolErr(err error) error {
@@ -46,7 +49,7 @@ func toolErr(err error) error {
 	if errors.As(err, &x) {
 		switch x.ExitCode() {
 		case 3:
-			return errors.New("Suunto nicht erreichbar (Netzwerk)")
+			return errNet
 		case 4:
 			return errAuth
 		case 5:
@@ -174,6 +177,56 @@ func sinceArg(s streamState, now time.Time) (arg string, deep bool) {
 		deep = true
 	}
 	return now.AddDate(0, 0, -days).Format("2006-01-02"), deep
+}
+
+// Ab hier gilt der Abruf als gestört: so lange ohne Erfolg und mindestens so
+// viele Fehlversuche in Folge. Einzelne Aussetzer lösen keinen Alarm aus.
+const (
+	alarmAfter = 24 * time.Hour
+	alarmFails = 3
+)
+
+type syncAlarm struct {
+	LastOK int64  `json:"last_ok"` // letzter Erfolg des am längsten gestörten Bereichs, 0 = nie
+	Cause  string `json:"cause"`   // netz | suunto
+	Text   string `json:"text"`
+}
+
+// alarm meldet, wenn der Abruf seit längerem fehlschlägt. Abgelaufene Anmeldungen
+// trennen die Verbindung und werden dort angezeigt, nicht hier.
+func (a *app) alarm(uid int64, now time.Time) *syncAlarm {
+	var conn bool
+	if a.db.QueryRow(`SELECT connected FROM users WHERE id=?`, uid).Scan(&conn) != nil || !conn {
+		return nil
+	}
+	var worst *streamState
+	netOnly := true
+	for _, stream := range streams {
+		st := a.state(uid, stream)
+		if st.Fails < alarmFails || st.LastOK > 0 && now.Sub(time.Unix(st.LastOK, 0)) < alarmAfter {
+			continue
+		}
+		netOnly = netOnly && st.Error == errNet.Error()
+		if worst == nil || st.LastOK < worst.LastOK {
+			worst = &st
+		}
+	}
+	if worst == nil {
+		return nil
+	}
+	since := "Noch kein Abruf von Suunto hat geklappt"
+	if worst.LastOK > 0 {
+		h := int(now.Sub(time.Unix(worst.LastOK, 0)).Hours())
+		if h < 48 {
+			since = fmt.Sprintf("Seit %d Stunden kommen keine neuen Daten von Suunto", h)
+		} else {
+			since = fmt.Sprintf("Seit %d Tagen kommen keine neuen Daten von Suunto", h/24)
+		}
+	}
+	if netOnly {
+		return &syncAlarm{worst.LastOK, "netz", since + ": Der Umbrel erreicht Suunto nicht. Prüfe, ob der Umbrel mit dem Internet verbunden ist. Sobald es wieder klappt, holt Tagesform die fehlenden Tage nach."}
+	}
+	return &syncAlarm{worst.LastOK, "suunto", since + " (" + worst.Error + "). Wahrscheinlich hat Suunto etwas geändert, und der inoffizielle Zugang funktioniert nicht mehr. In der Suunto-App sind deine Daten weiter vorhanden. Schau im Umbrel App Store nach einem Update für Tagesform."}
 }
 
 func (a *app) syncUser(uid int64, force bool) {
