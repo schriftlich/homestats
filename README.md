@@ -166,7 +166,7 @@ Eigenes Dashboard für Suunto-Uhren, die mit der Suunto-App synchronisieren: `Uh
 - **MCP:** *Einstellungen → Neues Token*. Adresse `http://umbrel.local:8747/mcp`, Header `Authorization: Bearer …`, nur lesend. Im LAN unverschlüsselt, von außen nur über VPN/Tailscale.
 - **Passwort vergessen:** `tagesform/passwort-link.py` auf dem Umbrel ausführen.
 - **Daten:** `~/umbrel/app-data/homestats-tagesform/data/db/`
-- Release: Tag `tagesform-v1.2.3` (Workflow „Release Tagesform“). Beim ersten Release das Package `homestats-tagesform` auf GitHub öffentlich stellen.
+- Release: `tagesform/VERSION` erhöhen, `tagesform/CHANGES.md` mit den Neuerungen füllen und nach `main` pushen. Der Workflow „Release Tagesform“ legt das Tag `tagesform-v<VERSION>` selbst an, baut das Image und aktualisiert das Umbrel-Paket. Ein von Hand gepushtes Tag `tagesform-v1.2.3` funktioniert weiterhin.
 
 **Auswertung:**
 - Schlaf = Tief + Leicht + REM, ohne Wachzeit, gezählt am Aufwachtag; Nickerchen getrennt.

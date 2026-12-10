@@ -1,0 +1,4 @@
+- Aufstehziel in den Einstellungen: Etappen in 15-Minuten-Schritten, Abendempfehlung rechnet von der Etappe
+- Schlaf-Tab: Karte zum Aufstehziel, Grafik Schlaffenster, Schlafeffizienz je Nacht
+- Wochenrückblick: Streuung der Aufwachzeit, Schlafeffizienz, Verschiebung am Wochenende
+- Hinweis, wenn der Suunto-Abruf länger als 24 Stunden gestört ist (auch per MCP)

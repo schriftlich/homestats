@@ -1,7 +1,9 @@
 # Release-Ablauf für die App „Tagesform“:
-#   git tag -a tagesform-v1.2.3 -m "Release Notes" && git push origin tagesform-v1.2.3
-# oder auf GitHub: Releases -> Draft a new release -> neuer Tag tagesform-v1.2.3 -> Publish
+#   Normalfall: tagesform/VERSION erhöhen, tagesform/CHANGES.md anpassen, nach main pushen.
+#   Der Workflow legt dann das Tag tagesform-v<VERSION> selbst an (mit CHANGES.md als Notes).
+#   Weiter möglich: Tag tagesform-v1.2.3 von Hand pushen oder auf GitHub als Release anlegen.
 #
+# 0. Version bestimmen; existiert das Tag schon, passiert nichts
 # 1. Tests
 # 2. Image nativ für amd64 und arm64 bauen (kein QEMU) und nach ghcr.io pushen
 # 3. Multi-Arch-Manifest erstellen und prüfen
@@ -12,6 +14,8 @@ name: Release Tagesform
 on:
   push:
     tags: ["tagesform-v*.*.*"]
+    branches: [main]
+    paths: ["tagesform/VERSION"]
 
 concurrency:
   group: release
@@ -21,7 +25,44 @@ env:
   IMAGE: ghcr.io/schriftlich/homestats-tagesform
 
 jobs:
+  version:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: v
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            V="${GITHUB_REF_NAME#tagesform-v}"
+            printf 'version=%s\ntag=%s\nrelease=true\n' "$V" "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          V=$(tr -d ' \r\n' < tagesform/VERSION)
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "tagesform/VERSION ungültig: $V"; exit 1; }
+          T="tagesform-v$V"
+          printf 'version=%s\ntag=%s\n' "$V" "$T" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/$T" >/dev/null; then
+            echo "$T gibt es schon – kein neues Release."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          { printf 'Tagesform %s\n\n' "$V"; cat tagesform/CHANGES.md; } > /tmp/msg.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$T" -F /tmp/msg.txt "$GITHUB_SHA"
+          git push origin "refs/tags/$T"
+          echo "release=true" >> "$GITHUB_OUTPUT"
+
   test:
+    needs: version
+    if: needs.version.outputs.release == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -33,7 +74,7 @@ jobs:
         working-directory: tagesform
 
   build:
-    needs: test
+    needs: [version, test]
     permissions:
       contents: read
       packages: write
@@ -47,6 +88,8 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.version.outputs.tag }}
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -54,7 +97,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Version bestimmen
-        run: echo "VERSION=${GITHUB_REF_NAME#tagesform-v}" >> "$GITHUB_ENV"
+        run: echo "VERSION=${{ needs.version.outputs.version }}" >> "$GITHUB_ENV"
       - id: build
         uses: docker/build-push-action@v6
         with:
@@ -79,12 +122,14 @@ jobs:
           retention-days: 1
 
   publish:
-    needs: build
+    needs: [version, build]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
       packages: write
     steps:
+      - name: Tag merken
+        run: echo "TAG=${{ needs.version.outputs.tag }}" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
           pattern: digest-*
@@ -99,7 +144,7 @@ jobs:
       - name: Multi-Arch-Manifest erstellen
         working-directory: /tmp/digests
         run: |
-          VERSION="${GITHUB_REF_NAME#tagesform-v}"
+          VERSION="${TAG#tagesform-v}"
           docker buildx imagetools create -t "$IMAGE:$VERSION" $(printf "$IMAGE@sha256:%s " *)
           docker buildx imagetools inspect "$IMAGE:$VERSION"
           PLATFORMS=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r '.manifests[].platform | .os + "/" + .architecture' | sort | tr '\n' ' ')
@@ -117,15 +162,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
           : > /tmp/notes.txt
-          if [ "$(git cat-file -t "$GITHUB_REF_NAME")" = "tag" ]; then
+          if [ "$(git cat-file -t "$TAG")" = "tag" ]; then
             # Annotierter Tag (git tag -a): Nachricht = Release Notes
-            git for-each-ref "refs/tags/$GITHUB_REF_NAME" --format='%(contents:body)' > /tmp/notes.txt
-            [ -s /tmp/notes.txt ] || git for-each-ref "refs/tags/$GITHUB_REF_NAME" --format='%(contents:subject)' > /tmp/notes.txt
+            git for-each-ref "refs/tags/$TAG" --format='%(contents:body)' > /tmp/notes.txt
+            [ -s /tmp/notes.txt ] || git for-each-ref "refs/tags/$TAG" --format='%(contents:subject)' > /tmp/notes.txt
           else
             # Tag über "Draft a new release" auf GitHub: Text des Releases nehmen
-            gh release view "$GITHUB_REF_NAME" --json body --jq .body > /tmp/notes.txt 2>/dev/null || true
+            gh release view "$TAG" --json body --jq .body > /tmp/notes.txt 2>/dev/null || true
           fi
           cat /tmp/notes.txt
           BUMP_APP=homestats-tagesform BUMP_IMAGE="$IMAGE" python3 .github/scripts/bump.py "$VERSION" "$IMAGE_REF" /tmp/notes.txt
