@@ -2,7 +2,7 @@ manifestVersion: 1
 id: homestats-tagesform
 category: social
 name: Tagesform
-version: "0.2.1"
+version: "0.2.2"
 tagline: Schlaf, Erholung und Training aus deiner Suunto-Uhr
 icon: https://raw.githubusercontent.com/schriftlich/homestats/main/homestats-tagesform/icon.svg
 description: >-
@@ -21,10 +21,16 @@ description: >-
 
   Nutzt die inoffizielle Suunto-Schnittstelle über suuntool. Kein Medizinprodukt.
 releaseNotes: >-
-  - Kopfzeile zeigt, wann die Daten zuletzt von Suunto abgerufen wurden
+  - Aufstehziel in den Einstellungen: Etappen in 15-Minuten-Schritten, Abendempfehlung rechnet von der Etappe
 
 
-  - Gelber Hinweis, wenn der letzte Abruf länger als drei Stunden her ist
+  - Schlaf-Tab: Karte zum Aufstehziel, Grafik Schlaffenster, Schlafeffizienz je Nacht
+
+
+  - Wochenrückblick: Streuung der Aufwachzeit, Schlafeffizienz, Verschiebung am Wochenende
+
+
+  - Hinweis, wenn der Suunto-Abruf länger als 24 Stunden gestört ist (auch per MCP)
 
 developer: schriftlich
 website: https://github.com/schriftlich/homestats
