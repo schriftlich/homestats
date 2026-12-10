@@ -43,7 +43,7 @@ func openDB(path string) (*sql.DB, error) {
 		return nil, err
 	}
 	// Spalten, die nach 0.1.0 dazukamen.
-	for _, c := range [][2]string{{"age_group", "TEXT NOT NULL DEFAULT ''"}, {"train_days", "INTEGER NOT NULL DEFAULT 3"}} {
+	for _, c := range [][2]string{{"age_group", "TEXT NOT NULL DEFAULT ''"}, {"train_days", "INTEGER NOT NULL DEFAULT 3"}, {"wake_goal", "INTEGER NOT NULL DEFAULT -1"}} {
 		var n int
 		if err = db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('users') WHERE name=?`, c[0]).Scan(&n); err != nil {
 			return nil, err

@@ -19,6 +19,7 @@ type Sleep struct {
 	LightMin   int      `json:"light_min"`
 	RemMin     int      `json:"rem_min"`
 	QualityPct *int     `json:"quality_pct"`
+	EffPct     *int     `json:"efficiency_pct"` // Anteil Schlaf an der Zeit im Bett
 	HRV        *float64 `json:"hrv_ms"`
 	HRAvg      *int     `json:"sleep_hr_avg"`
 	HRMin      *int     `json:"sleep_hr_min"`
@@ -153,6 +154,9 @@ func loadSleep(db *sql.DB, uid int64, from, to time.Time) ([]Sleep, error) {
 		s := Sleep{Start: t0.Format("2006-01-02T15:04"), End: t1.Format("2006-01-02T15:04"), t0: t0, t1: t1, nap: e.Nap,
 			AsleepMin: int(math.Round(asleep / 60)), InBedMin: int(t1.Sub(t0).Minutes()), AwakeMin: int(math.Round(e.Wake / 60)),
 			DeepMin: int(math.Round(e.Deep / 60)), LightMin: int(math.Round(e.Light / 60)), RemMin: int(math.Round(e.Rem / 60))}
+		if s.InBedMin > 0 {
+			s.EffPct = ptr(min(100, int(math.Round(asleep/60/float64(s.InBedMin)*100))))
+		}
 		if e.Quality != nil {
 			s.QualityPct = ptr(int(math.Round(*e.Quality * 100)))
 		}

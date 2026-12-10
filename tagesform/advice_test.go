@@ -73,7 +73,7 @@ func TestAdvice(t *testing.T) {
 		{"ohne Angabe", "", "", "", "", "", rep(now, ok, nil)},
 		{"leer", "erwachsen", "", "locker", "gering", "keine Uhrdaten", func() *Report { r := rep(now, nil, nil); r.DataAgeHours = nil; return r }()},
 	} {
-		a := buildAdvice(c.r, c.group, c.feel, 480, 3, false, now, loc)
+		a := buildAdvice(c.r, c.group, c.feel, 480, 3, -1, false, now, loc)
 		b, _ := json.Marshal(a)
 		if a.Level != c.level || a.Confidence != c.conf || !strings.Contains(string(b), c.text) {
 			t.Errorf("%s: %s", c.name, b)
@@ -88,7 +88,7 @@ func TestAdvice(t *testing.T) {
 	// Plan: nie zwei Vorschläge hintereinander, nie mehr als das Ziel.
 	for wd := 0; wd < 7; wd++ {
 		x := now.AddDate(0, 0, wd)
-		a := buildAdvice(based(rep(x, ok, many(map[int]Workout{}))), "erwachsen", "", 480, 4, false, x, loc)
+		a := buildAdvice(based(rep(x, ok, many(map[int]Workout{}))), "erwachsen", "", 480, 4, -1, false, x, loc)
 		n := 0
 		for i, p := range a.Plan {
 			if p.State == "vorschlag" {
@@ -104,7 +104,7 @@ func TestAdvice(t *testing.T) {
 		if n > 4 {
 			t.Error("Plan zu voll", a.Plan)
 		}
-		if buildAdvice(based(rep(x, ok, nil)), "erwachsen", "", 480, 3, true, x, loc).Level != "locker" {
+		if buildAdvice(based(rep(x, ok, nil)), "erwachsen", "", 480, 3, -1, true, x, loc).Level != "locker" {
 			t.Error("nach Krankheit")
 		}
 		if a.Evening == "" || !strings.Contains(a.Evening, "22:30") {
@@ -221,7 +221,7 @@ func TestAdviceRules(t *testing.T) {
 			r.DataAgeHours = ptr(80.)
 		}
 		feel, group, target, sick := feels[rnd.Intn(6)], []string{"erwachsen", "jugend"}[rnd.Intn(2)], 2+rnd.Intn(3), rnd.Intn(8) == 0
-		a := buildAdvice(r, group, feel, 480, target, sick, now, loc)
+		a := buildAdvice(r, group, feel, 480, target, -1, sick, now, loc)
 		b, _ := json.Marshal(a)
 		s := string(b)
 		T := trainDays(r.Workouts)

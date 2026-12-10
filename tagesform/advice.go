@@ -21,26 +21,27 @@ type PlanDay struct {
 	Text  string `json:"text"`
 }
 type Advice struct {
-	Date       string    `json:"date"`
-	Group      string    `json:"group"` // "" | erwachsen | jugend
-	Feel       string    `json:"feel"`
-	Level      string    `json:"level"` // ruhe | locker | normal | fordernd | geschafft
-	Title      string    `json:"title"`
-	What       string    `json:"what"`
-	Tomorrow   string    `json:"tomorrow"`
-	Evening    string    `json:"evening"`
-	Why        []string  `json:"why"`
-	Safety     string    `json:"safety"`
-	Confidence string    `json:"confidence"` // gut | mittel | gering
-	Missing    string    `json:"missing"`
-	WeekTitle  string    `json:"week_title"`
-	DoneWeek   int       `json:"done_week"`
-	Target     int       `json:"target"`
-	Plan       []PlanDay `json:"plan"`
-	LastWeek   []string  `json:"last_week"`
-	Focus      string    `json:"focus"`
-	Month      []string  `json:"month"`
-	Patterns   []string  `json:"patterns"`
+	Date       string     `json:"date"`
+	Group      string     `json:"group"` // "" | erwachsen | jugend
+	Feel       string     `json:"feel"`
+	Level      string     `json:"level"` // ruhe | locker | normal | fordernd | geschafft
+	Title      string     `json:"title"`
+	What       string     `json:"what"`
+	Tomorrow   string     `json:"tomorrow"`
+	Evening    string     `json:"evening"`
+	Why        []string   `json:"why"`
+	Safety     string     `json:"safety"`
+	Confidence string     `json:"confidence"` // gut | mittel | gering
+	Missing    string     `json:"missing"`
+	WeekTitle  string     `json:"week_title"`
+	DoneWeek   int        `json:"done_week"`
+	Target     int        `json:"target"`
+	Plan       []PlanDay  `json:"plan"`
+	LastWeek   []string   `json:"last_week"`
+	Focus      string     `json:"focus"`
+	Month      []string   `json:"month"`
+	Patterns   []string   `json:"patterns"`
+	SleepPlan  *SleepPlan `json:"sleep_plan"`
 }
 
 var strengthSports = map[int]bool{20: true, 23: true, 32: true, 54: true, 63: true, 73: true, 104: true, 120: true}
@@ -128,9 +129,10 @@ func bedtime(s *Sleep) int {
 	return m
 }
 
-func buildAdvice(r *Report, group, feel string, goal, target int, sick bool, now time.Time, loc *time.Location) *Advice {
+func buildAdvice(r *Report, group, feel string, goal, target, wakeGoal int, sick bool, now time.Time, loc *time.Location) *Advice {
 	now = now.In(loc)
 	a := &Advice{Date: r.To, Group: group, Feel: feel, Why: []string{}, Plan: []PlanDay{}, LastWeek: []string{}, Month: []string{}, Patterns: []string{}}
+	a.SleepPlan = sleepPlan(r.Days, goal, wakeGoal)
 	if group == "" {
 		return a
 	}
@@ -341,12 +343,17 @@ func buildAdvice(r *Report, group, feel string, goal, target int, sick bool, now
 	case !base14:
 		a.Missing = fmt.Sprintf("Für den Vergleich mit deinem Normalwert fehlen noch %s.", times(14-r.HRV.NBase, "frühere Nacht", "frühere Nächte"))
 	}
-	if n := len(wakes); n >= 3 {
+	cur := now.Hour()*60 + now.Minute()
+	late := func(m int) int { return (m + 12*60) % 1440 } // Mittag = 0, damit Mitternacht kein Sprung ist
+	if p := a.SleepPlan; p.step >= 0 {
+		b := lightsOut(p.step, goal)
+		a.Evening = fmt.Sprintf("Für %s Uhr aufstehen mit %s Schlaf: Licht aus gegen %s Uhr.", p.WakeStep, hm(goal), clock(b))
+		if (now.Hour() >= 18 || now.Hour() < 3) && late(cur) > late(b) {
+			a.Evening = fmt.Sprintf("Für %s Uhr aufstehen am besten jetzt ins Bett. Den Wecker trotzdem nicht verschieben: Eine feste Aufstehzeit stellt den Rhythmus schneller um als Ausschlafen.", p.WakeStep)
+		}
+	} else if n := len(wakes); n >= 3 {
 		sort.Ints(wakes)
-		b := ((wakes[n/2]-goal-20)%1440 + 1440) % 1440
-		b = b / 15 * 15
-		cur := now.Hour()*60 + now.Minute()
-		late := func(m int) int { return (m + 12*60) % 1440 } // Mittag = 0, damit Mitternacht kein Sprung ist
+		b := lightsOut(wakes[n/2], goal)
 		a.Evening = fmt.Sprintf("Mit Licht aus gegen %d:%02d Uhr schaffst du bis zu deiner üblichen Aufstehzeit %s Schlaf.", b/60, b%60, hm(goal))
 		if (now.Hour() >= 18 || now.Hour() < 5) && late(cur) > late(b) {
 			a.Evening = "Für dein Schlafziel am besten jetzt ins Bett."
@@ -474,7 +481,7 @@ func buildAdvice(r *Report, group, feel string, goal, target int, sick bool, now
 		}
 		return nil
 	}
-	var sl, beds []int
+	var sl, beds, ups, effs []int
 	cnt, mins := 0, 0
 	for k := -wd - 7; k < -wd; k++ {
 		if t := T[key(k)]; t != nil {
@@ -484,6 +491,10 @@ func buildAdvice(r *Report, group, feel string, goal, target int, sick bool, now
 		if d := at(k); d != nil && d.Sleep != nil {
 			sl = append(sl, slept(*d))
 			beds = append(beds, bedtime(d.Sleep))
+			ups = append(ups, wakeMin(d.Sleep))
+			if d.Sleep.EffPct != nil {
+				effs = append(effs, *d.Sleep.EffPct)
+			}
 		}
 	}
 	line := func(dst *[]string, f string, v ...any) { *dst = append(*dst, fmt.Sprintf(f, v...)) }
@@ -538,9 +549,29 @@ func buildAdvice(r *Report, group, feel string, goal, target int, sick bool, now
 			line(&a.LastWeek, "Du bist recht regelmäßig ins Bett gegangen.")
 		}
 	}
+	wakeIrregular, lowEfficiency := false, false
+	if len(ups) >= 4 {
+		sort.Ints(ups)
+		if sp := ups[len(ups)-1] - ups[0]; sp > 90 {
+			wakeIrregular = true
+			line(&a.LastWeek, "Deine Aufwachzeiten lagen bis zu %s auseinander.", hm(sp))
+		} else {
+			line(&a.LastWeek, "Du bist recht regelmäßig aufgestanden.")
+		}
+	}
+	if len(effs) >= 3 {
+		e := avg(effs)
+		lowEfficiency = e < lowEff
+		line(&a.LastWeek, "Von der Zeit im Bett hast du im Schnitt %d %% geschlafen.", e)
+	}
+	planned := wakeGoal >= 0
 	switch {
 	case len(sl) < 3:
 		a.Focus = "Trag die Uhr nachts, wenn du möchtest. Drei Nächte reichen für genauere Empfehlungen."
+	case planned && lowEfficiency:
+		a.Focus = "Du liegst oft wach im Bett. Geh erst, wenn du wirklich müde bist, und steh trotzdem zur festen Zeit auf."
+	case planned && wakeIrregular:
+		a.Focus = "Steh jeden Tag zur gleichen Zeit auf, auch am Wochenende."
 	case short:
 		a.Focus = "Geh an zwei Abenden eine halbe Stunde früher ins Bett."
 	case irregular:
@@ -613,6 +644,16 @@ func buildAdvice(r *Report, group, feel string, goal, target int, sick bool, now
 	} else {
 		line(&a.Patterns, "Für Zusammenhänge zwischen Training und Schlaf fehlen noch Vergleichsnächte: %d nach Training, %d ohne. Nötig sind je 10.", len(yes), len(no))
 	}
+	if p := a.SleepPlan; p.WeekendShift != nil {
+		switch x := *p.WeekendShift; {
+		case x >= 60:
+			line(&a.Patterns, "Am Wochenende stehst du im Schnitt %s später auf als unter der Woche. Das verschiebt deinen Rhythmus jede Woche neu.", hm(x))
+		case x <= -60:
+			line(&a.Patterns, "Am Wochenende stehst du im Schnitt %s früher auf als unter der Woche.", hm(-x))
+		default:
+			line(&a.Patterns, "Unter der Woche und am Wochenende stehst du ungefähr zur gleichen Zeit auf.")
+		}
+	}
 	a.Patterns = append(a.Patterns, repPatterns(D, func(d string) bool { return T[d] != nil && T[d].hard })...)
 	return a
 }
@@ -645,8 +686,8 @@ func (a *app) advice(uid int64) (*Advice, error) {
 		return nil, err
 	}
 	var group, feel string
-	var goal, target int
-	if err = a.db.QueryRow(`SELECT age_group,sleep_goal,train_days FROM users WHERE id=?`, uid).Scan(&group, &goal, &target); err != nil {
+	var goal, target, wake int
+	if err = a.db.QueryRow(`SELECT age_group,sleep_goal,train_days,wake_goal FROM users WHERE id=?`, uid).Scan(&group, &goal, &target, &wake); err != nil {
 		return nil, err
 	}
 	err = a.db.QueryRow(`SELECT feel FROM checkins WHERE user_id=? AND date=?`, uid, r.To).Scan(&feel)
@@ -657,5 +698,5 @@ func (a *app) advice(uid int64) (*Advice, error) {
 	if err = a.db.QueryRow(`SELECT COUNT(*) FROM checkins WHERE user_id=? AND date<? AND date>=? AND feel IN('krank','schmerzen')`, uid, r.To, now.In(a.loc).AddDate(0, 0, -3).Format(iso)).Scan(&sick); err != nil {
 		return nil, err
 	}
-	return buildAdvice(r, group, feel, goal, target, sick > 0, now, a.loc), nil
+	return buildAdvice(r, group, feel, goal, target, wake, sick > 0, now, a.loc), nil
 }

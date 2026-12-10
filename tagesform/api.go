@@ -101,6 +101,21 @@ func (a *app) routes() http.Handler {
 		}
 		reply(w, 200, 1)
 	})
+	auth("POST /api/wake", func(w http.ResponseWriter, r *http.Request, u *user) {
+		var c struct{ Minutes int }
+		if !body(w, r, &c) {
+			return
+		}
+		if c.Minutes != -1 && (c.Minutes < 3*60 || c.Minutes > 10*60 || c.Minutes%15 != 0) {
+			fail(w, 400, "Aufstehzeit: 3 bis 10 Uhr in Viertelstunden")
+			return
+		}
+		if _, err := a.db.Exec(`UPDATE users SET wake_goal=? WHERE id=?`, c.Minutes, u.ID); err != nil {
+			fail(w, 500, "Datenbankfehler")
+			return
+		}
+		reply(w, 200, 1)
+	})
 	auth("POST /api/password", a.changePassword)
 	auth("POST /api/account/delete", a.deleteAccount)
 	auth("GET /api/users", a.listUsers)
@@ -150,7 +165,7 @@ func (a *app) status(w http.ResponseWriter, r *http.Request) {
 	}
 	out := map[string]any{"setup": n == 0, "version": version}
 	if u := a.current(r); u != nil {
-		out["user"] = map[string]any{"name": u.Name, "admin": u.Admin, "connected": u.Connected, "had_connection": u.SuuntoUser != "", "sleep_goal": u.SleepGoal, "group": u.Group, "train_days": u.TrainDays}
+		out["user"] = map[string]any{"name": u.Name, "admin": u.Admin, "connected": u.Connected, "had_connection": u.SuuntoUser != "", "sleep_goal": u.SleepGoal, "group": u.Group, "train_days": u.TrainDays, "wake_goal": u.WakeGoal}
 		out["sync"] = a.syncInfo(u.ID)
 		out["alarm"] = a.alarm(u.ID, a.now())
 	}

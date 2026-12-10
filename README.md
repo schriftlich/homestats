@@ -175,6 +175,10 @@ Eigenes Dashboard für Suunto-Uhren, die mit der Suunto-App synchronisieren: `Uh
 - Erholung: erster belastbarer Wert bis 2 h nach dem Aufwachen; Einzelmessungen zählen nicht.
 - HRV/Schlafpuls: 7 Tage gegen die eigenen 60 Tage davor; erst ab 3 bzw. 14 Nächten.
 - Belastung (TSS) erst nach 42 Tagen Vorlauf; nur aufgezeichnete Trainings.
+- Schlafeffizienz = Schlaf ÷ Zeit im Bett.
+- Aufstehziel (Einstellungen → Schlaf): Etappe = übliche Aufwachzeit der letzten 7 Nächte (Median) minus 15 min, auf 5 min abgerundet; ab 3 Nächten. Weniger als 15 min vor dem Ziel gilt das Ziel selbst. „Licht aus“ = Etappe − Schlafdauer − 20 min, auf 15 min abgerundet.
+- Wochenend-Verschiebung: Median der Aufwachzeit Sa/So gegen Mo–Fr, 28 Tage, ab 2 bzw. 4 Nächten.
+- Abruf gestört: ab 3 Fehlversuchen in Folge und über 24 h ohne Erfolg; Hinweis im Dashboard und per MCP (`abruf_gestoert`).
 
 **Abruf:**
 Stündlich mit 4 Tagen Überlappung, täglich 45 Tage (verspätete Uhrdaten), beim ersten Mal 365 Tage. Fehler: Backoff bis 24 h,
