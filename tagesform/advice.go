@@ -654,6 +654,10 @@ func buildAdvice(r *Report, group, feel string, goal, target, wakeGoal int, sick
 			line(&a.Patterns, "Unter der Woche und am Wochenende stehst du ungefähr zur gleichen Zeit auf.")
 		}
 	}
+	line(&a.Patterns, "%s", feelPattern(D, r.feels, goal))
+	if !young { // Jugendliche: keine Analyse von Trainingszeiten
+		a.Patterns = append(a.Patterns, latePatterns(D, r.Workouts, T, loc)...)
+	}
 	a.Patterns = append(a.Patterns, repPatterns(D, func(d string) bool { return T[d] != nil && T[d].hard })...)
 	return a
 }
@@ -694,6 +698,20 @@ func (a *app) advice(uid int64) (*Advice, error) {
 	if err != nil && err != sql.ErrNoRows {
 		return nil, err
 	}
+	r.feels = map[string]string{}
+	rows, err := a.db.Query(`SELECT date,feel FROM checkins WHERE user_id=? AND date>=?`, uid, r.From)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var d, f string
+		if err = rows.Scan(&d, &f); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		r.feels[d] = f
+	}
+	rows.Close()
 	var sick int
 	if err = a.db.QueryRow(`SELECT COUNT(*) FROM checkins WHERE user_id=? AND date<? AND date>=? AND feel IN('krank','schmerzen')`, uid, r.To, now.In(a.loc).AddDate(0, 0, -3).Format(iso)).Scan(&sick); err != nil {
 		return nil, err

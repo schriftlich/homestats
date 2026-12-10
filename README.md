@@ -177,6 +177,8 @@ Eigenes Dashboard für Suunto-Uhren, die mit der Suunto-App synchronisieren: `Uh
 - Belastung (TSS) erst nach 42 Tagen Vorlauf; nur aufgezeichnete Trainings.
 - Schlafeffizienz = Schlaf ÷ Zeit im Bett.
 - Aufstehziel (Einstellungen → Schlaf): Etappe = übliche Aufwachzeit der letzten 7 Nächte (Median) minus 15 min, auf 5 min abgerundet; ab 3 Nächten. Weniger als 15 min vor dem Ziel gilt das Ziel selbst. „Licht aus“ = Etappe − Schlafdauer − 20 min, auf 15 min abgerundet.
+- Schlaf und Befinden: Morgen-Check „fit“ nach Nächten ab Schlafziel − 15 min gegen kürzere; krank/Schmerzen zählen nicht; ab je 10 Tagen.
+- Späte Trainings: späteste Trainingsstartzeit ab 19 Uhr gegen frühere Trainingstage (Ruhetage zählen nicht); Einschlafzeit, Schlafeffizienz, HRV; ab je 6 Abenden. Nicht für unter 18.
 - Wochenend-Verschiebung: Median der Aufwachzeit Sa/So gegen Mo–Fr, 28 Tage, ab 2 bzw. 4 Nächten.
 - Abruf gestört: ab 3 Fehlversuchen in Folge und über 24 h ohne Erfolg; Hinweis im Dashboard und per MCP (`abruf_gestoert`).
 

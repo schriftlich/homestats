@@ -71,25 +71,26 @@ type Load struct {
 	Count   int     `json:"count"`
 }
 type Report struct {
-	From           string    `json:"from"`
-	To             string    `json:"to"`
-	LastData       string    `json:"last_data"`
-	DataAgeHours   *float64  `json:"data_age_hours"`
-	Days           []Day     `json:"days"`
-	Workouts       []Workout `json:"workouts"`
-	Weeks          []Load    `json:"weeks"`
-	HRV            Baseline  `json:"hrv"`
-	SleepHR        Baseline  `json:"sleep_hr"`
-	RecoveryNow    *int      `json:"recovery_now_pct"`
-	RecoveryNowAt  string    `json:"recovery_now_at"`
-	SleepNights    int       `json:"sleep_nights"`
-	CompleteDays   int       `json:"complete_days"`
-	ExcludedHours  float64   `json:"excluded_hours"`
-	Fitness        *float64  `json:"fitness_42d"`
-	Fatigue        *float64  `json:"fatigue_7d"`
-	DaysSinceTrain *int      `json:"days_since_training"`
-	WorkoutsNoTSS  int       `json:"workouts_without_tss"`
-	Notes          []string  `json:"notes"`
+	From           string            `json:"from"`
+	To             string            `json:"to"`
+	LastData       string            `json:"last_data"`
+	DataAgeHours   *float64          `json:"data_age_hours"`
+	Days           []Day             `json:"days"`
+	Workouts       []Workout         `json:"workouts"`
+	Weeks          []Load            `json:"weeks"`
+	HRV            Baseline          `json:"hrv"`
+	SleepHR        Baseline          `json:"sleep_hr"`
+	RecoveryNow    *int              `json:"recovery_now_pct"`
+	RecoveryNowAt  string            `json:"recovery_now_at"`
+	SleepNights    int               `json:"sleep_nights"`
+	CompleteDays   int               `json:"complete_days"`
+	ExcludedHours  float64           `json:"excluded_hours"`
+	Fitness        *float64          `json:"fitness_42d"`
+	Fatigue        *float64          `json:"fatigue_7d"`
+	DaysSinceTrain *int              `json:"days_since_training"`
+	WorkoutsNoTSS  int               `json:"workouts_without_tss"`
+	Notes          []string          `json:"notes"`
+	feels          map[string]string // Morgen-Checks je Tag, nur für die Empfehlungen
 }
 
 type sample struct {
