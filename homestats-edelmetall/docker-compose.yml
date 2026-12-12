@@ -9,7 +9,7 @@ services:
 
   web:
     # Wird von .github/workflows/release-edelmetall.yml beim Release auf Tag + Digest gesetzt.
-    image: ghcr.io/schriftlich/homestats-edelmetall:0.1.0
+    image: ghcr.io/schriftlich/homestats-edelmetall:0.1.0@sha256:fa8507cb022ea20518c94010a387f811e8ae5e46bd18b89e7127dde0c0a1110d
     user: "1000:1000"
     init: true
     restart: on-failure
