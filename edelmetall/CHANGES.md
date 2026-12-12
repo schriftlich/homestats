@@ -1,0 +1,1 @@
+- Erste Version: Münzen und Barren mit Kaufpreis erfassen, Live-Kurs beim Öffnen, Wertentwicklung, realistischer Verkaufswert und Datum der Steuerfreiheit

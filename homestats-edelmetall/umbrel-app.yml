@@ -1,0 +1,43 @@
+manifestVersion: 1
+id: homestats-edelmetall
+category: finance
+name: Edelmetall
+version: "0.1.0"
+tagline: Münzen und Barren mit Live-Kurs, Wertentwicklung und Steuerfrist
+icon: https://raw.githubusercontent.com/schriftlich/homestats/main/homestats-edelmetall/icon.svg
+description: >-
+  Gold-, Silber-, Platin- und Palladiumbestand verwalten: Kaufpreis,
+  aktueller Spotwert (wird beim Öffnen automatisch abgerufen) und Gewinn.
+  Die App ist durch die Umbrel-Anmeldung geschützt.
+
+
+  - Vorlagen für gängige Anlagemünzen und Barren
+
+  - Realistischer Verkaufswert nach Händlerabschlag
+
+  - Wertentwicklung des Depots über die Zeit
+
+  - Datum, ab dem ein Verkauf steuerfrei ist (§ 23 EStG)
+
+  - CSV-Backup und Wiederherstellung
+
+
+  Kurse von gold-api.com und EZB-Wechselkurse, ohne API-Schlüssel. Keine Anlage- oder Steuerberatung.
+releaseNotes: >-
+  Erste Version
+
+developer: schriftlich
+website: https://github.com/schriftlich/homestats
+dependencies: []
+repo: https://github.com/schriftlich/homestats
+support: https://github.com/schriftlich/homestats/issues
+
+port: 8748
+gallery: []
+path: ""
+
+defaultUsername: ""
+defaultPassword: ""
+
+submitter: schriftlich
+submission: https://github.com/schriftlich/homestats

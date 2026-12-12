@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block inhalt %}
+<div class="kopf">
+  <h1>Bestand</h1>
+  <a class="klein" href="/bestand?verkaufte={{ 0 if verkaufte else 1 }}">{{ 'Verkaufte ausblenden' if verkaufte else 'Verkaufte anzeigen' }}</a>
+</div>
+
+{% if not zeilen %}
+<p class="leise">Keine Positionen. <a href="/neu">Ersten Kauf erfassen</a></p>
+{% endif %}
+
+{% for z in zeilen %}
+<a class="karte position {{ 'verkauft' if z.verkauft_am }}" href="/position/{{ z.id }}">
+  <div class="zeile">
+    <strong><span class="punkt {{ z.metall }}"></span>{{ z.anzahl }}× {{ z.name }}</strong>
+    {% if z.verkauft_am %}
+      <span class="{{ 'plus' if z.realisiert >= 0 else 'minus' }}">{{ z.realisiert|eur }}</span>
+    {% else %}
+      <span class="{{ 'plus' if (z.gewinn or 0) >= 0 else 'minus' }}">{{ z.gewinn|eur }}<br><small>{{ z.gewinn_pct|pct }}</small></span>
+    {% endif %}
+  </div>
+  <div class="details">
+    <span>Kauf {{ z.kaufdatum|datum }}: {{ z.kaufpreis|eur }} <small>({{ z.preis_pro_oz|eur(0) }}/oz)</small></span>
+    {% if z.verkauft_am %}
+      <span>Verkauf {{ z.verkauft_am|datum }}: {{ z.verkaufspreis|eur }}</span>
+    {% else %}
+      <span>Wert {{ z.wert|eur }} · Verkauf ca. {{ z.vk_wert|eur }}</span>
+      <span>{{ z.p.fein_g_gesamt|zahl(2) }} g fein · {% if z.steuerfrei %}<b class="plus">steuerfrei</b>{% else %}steuerfrei ab {{ z.steuerfrei_ab|datum }}{% endif %}</span>
+    {% endif %}
+    {% if z.haendler %}<span class="leise">{{ z.haendler }}</span>{% endif %}
+  </div>
+</a>
+{% endfor %}
+
+<a class="fab" href="/neu" title="Kauf erfassen">+</a>
+{% endblock %}

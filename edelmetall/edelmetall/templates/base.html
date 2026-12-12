@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Edelmetall</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+</head>
+<body>
+<header>
+  <a class="logo" href="/"><img src="/static/icon.svg" alt=""> Edelmetall</a>
+  <nav>
+    <a href="/" {% if request.url.path == '/' %}class="aktiv"{% endif %}>Übersicht</a>
+    <a href="/bestand" {% if request.url.path.startswith('/bestand') %}class="aktiv"{% endif %}>Bestand</a>
+    <a href="/einstellungen" {% if request.url.path.startswith('/einstellungen') %}class="aktiv"{% endif %}>⚙︎</a>
+  </nav>
+</header>
+<main>
+{% block inhalt %}{% endblock %}
+</main>
+<footer>Edelmetall v{{ VERSION }} · Kurse: gold-api.com, EZB · Angaben ohne Gewähr</footer>
+</body>
+</html>

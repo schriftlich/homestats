@@ -70,3 +70,16 @@ jobs:
         working-directory: tagesform
       - name: Docker-Image bauen (ohne Push)
         run: docker build -t tagesform-test tagesform
+
+  test-edelmetall:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -r edelmetall/requirements-dev.txt
+      - run: python -m pytest -q
+        working-directory: edelmetall
+      - name: Docker-Image bauen (ohne Push)
+        run: docker build -t edelmetall-test edelmetall

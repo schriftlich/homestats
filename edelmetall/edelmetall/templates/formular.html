@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block inhalt %}
+<h1>{{ 'Position bearbeiten' if r.id else 'Kauf erfassen' }}</h1>
+{% if fehler %}<div class="hinweis warn">{{ fehler }}</div>{% endif %}
+
+<form method="post" action="/speichern" class="formular karte">
+  <input type="hidden" name="pid" value="{{ r.id or '' }}">
+
+  {% if not r.id %}
+  <label>Vorlage <small class="leise">(füllt Name, Metall, Feingewicht)</small>
+    <select id="vorlage">
+      <option value="">– eigene Münze/Barren –</option>
+      {% for n, v in vorlagen.items() %}<option value="{{ n }}" data-m="{{ v[0] }}" data-g="{{ v[1] }}">{{ n }}</option>{% endfor %}
+    </select>
+  </label>
+  {% endif %}
+
+  <label>Bezeichnung <input name="name" required value="{{ r.name or '' }}" placeholder="z. B. Krügerrand 1 oz 2024"></label>
+
+  <div class="zwei">
+    <label>Metall
+      <select name="metall" id="metall">
+        {% for k, n in METALLE.items() %}<option value="{{ k }}" {% if r.metall == k %}selected{% endif %}>{{ n }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Feingewicht je Stück (g)
+      <input name="feingewicht_g" id="fein" inputmode="decimal" required value="{{ r.feingewicht_g if r.feingewicht_g is not none else '' }}" placeholder="31,1035">
+    </label>
+  </div>
+  <div class="schnell">
+    <button type="button" data-g="31.1035">1 oz</button><button type="button" data-g="15.5517">½ oz</button>
+    <button type="button" data-g="7.7759">¼ oz</button><button type="button" data-g="3.1103">1/10 oz</button>
+  </div>
+
+  <div class="zwei">
+    <label>Anzahl <input name="anzahl" type="number" min="1" required value="{{ r.anzahl or 1 }}"></label>
+    <label>Kaufdatum <input name="kaufdatum" type="date" required value="{{ r.kaufdatum or '' }}"></label>
+  </div>
+
+  <label>Kaufpreis in € <small class="leise">inkl. Versand/Gebühren</small>
+    <input name="kaufpreis" inputmode="decimal" required value="{{ r.kaufpreis if r.kaufpreis is not none else '' }}" placeholder="2.450,00">
+  </label>
+  <div class="radio">
+    <label><input type="radio" name="preisart" value="gesamt" checked> Gesamtpreis</label>
+    <label><input type="radio" name="preisart" value="stueck"> Preis pro Stück</label>
+  </div>
+
+  <label>Händler <input name="haendler" value="{{ r.haendler or '' }}" placeholder="optional"></label>
+  <label>Notiz <textarea name="notiz" rows="2" placeholder="optional, z. B. Lagerort, Rechnungsnr.">{{ r.notiz or '' }}</textarea></label>
+
+  <details {% if r.verkauft_am %}open{% endif %}>
+    <summary>Verkauft?</summary>
+    <div class="zwei">
+      <label>Verkaufsdatum <input name="verkauft_am" type="date" value="{{ r.verkauft_am or '' }}"></label>
+      <label>Erlös gesamt (€) <input name="verkaufspreis" inputmode="decimal" value="{{ r.verkaufspreis if r.verkaufspreis is not none else '' }}"></label>
+    </div>
+    <p class="leise klein">Teilverkauf? Position mit verringerter Anzahl und anteiligem Kaufpreis anpassen und den verkauften Teil als eigene Position anlegen.</p>
+  </details>
+
+  <button class="knopf">Speichern</button>
+</form>
+
+{% if r.id %}
+<form method="post" action="/position/{{ r.id }}/loeschen" onsubmit="return confirm('Position wirklich löschen?')">
+  <button class="loeschen">Position löschen</button>
+</form>
+{% endif %}
+
+<script>
+const v = document.getElementById('vorlage');
+if (v) v.addEventListener('change', () => {
+  const o = v.selectedOptions[0];
+  if (!o.value) return;
+  document.querySelector('[name=name]').value = o.value;
+  document.getElementById('metall').value = o.dataset.m;
+  document.getElementById('fein').value = o.dataset.g.replace('.', ',');
+});
+document.querySelectorAll('.schnell button').forEach(b => b.addEventListener('click', () => {
+  document.getElementById('fein').value = b.dataset.g.replace('.', ',');
+}));
+</script>
+{% endblock %}

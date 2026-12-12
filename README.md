@@ -1,12 +1,13 @@
 # HomeStats – eigene Apps für Umbrel
 
-Dieses Repo ist ein **Umbrel Community App Store** mit fünf Apps:
+Dieses Repo ist ein **Umbrel Community App Store** mit sechs Apps:
 
 - **Zählerstände** – Zählerstände für Gas, Wasser und Strom erfassen und auswerten: Verbrauch pro Monat, Kosten, Vorjahresvergleich und eine Hochrechnung gegen deine Abschläge (Nachzahlung oder Guthaben).
 - **Gemeindeverzeichnis** – Haushalte und Personen der Gemeinde pflegen, Mitgliederliste als PDF. Siehe [Gemeindeverzeichnis](#gemeindeverzeichnis).
 - **Bank-Import** – Kontoauszug (CSV) hochladen, Vorschau prüfen, Buchungen direkt in Firefly III oder Sure übernehmen. Siehe [Bank-Import](#bank-import).
 - **MP3-Tagger** – MeTube-Downloads sauber taggen und in Navidrome bzw. Audiobookshelf einsortieren. Siehe [MP3-Tagger](#mp3-tagger).
 - **Tagesform** – Suunto-Daten (Schlaf, Erholung, Aktivität, Training) für mehrere Personen, mit Zugang für KI-Assistenten per MCP. Siehe [Tagesform](#tagesform).
+- **Edelmetall** – Münzen und Barren mit Kaufpreis, Live-Kurs, Wertentwicklung, realistischem Verkaufswert und Steuerfrist. Siehe [Edelmetall](#edelmetall).
 
 ```
 umbrel-app-store.yml              Store-ID "homestats"
@@ -20,6 +21,8 @@ homestats-tagger/                 Umbrel-Paket MP3-Tagger
 tagger/                           Quellcode MP3-Tagger (FastAPI, mutagen, Pillow) + Dockerfile
 homestats-tagesform/                Umbrel-Paket Tagesform
 tagesform/                          Quellcode Tagesform (Go, SQLite) + Dockerfile
+homestats-edelmetall/             Umbrel-Paket Edelmetall
+edelmetall/                       Quellcode Edelmetall (FastAPI, SQLite, Chart.js) + Dockerfile
 .github/workflows/                CI (Tests) und Releases (Multi-Arch-Images nach ghcr.io)
 docker-compose.dev.yml            Zählerstände lokal starten mit Beispieldaten
 ```
@@ -186,3 +189,16 @@ Eigenes Dashboard für Suunto-Uhren, die mit der Suunto-App synchronisieren: `Uh
 Stündlich mit 4 Tagen Überlappung, täglich 45 Tage (verspätete Uhrdaten), beim ersten Mal 365 Tage. Fehler: Backoff bis 24 h,
 ein fehlgeschlagener Abruf wird nie teilweise übernommen. GPS wird nicht gespeichert. Das Suunto-Passwort wird nicht gespeichert.
 `suuntool` ist inoffiziell und kann ausfallen oder gegen Suuntos Bedingungen verstoßen.
+
+## Edelmetall
+
+Bestand an Gold-, Silber-, Platin- und Palladiummünzen bzw. -barren mit Kaufpreis, aktuellem Wert und Gewinn.
+
+- **Kurse:** gold-api.com (kostenlos, ohne Schlüssel), EUR direkt oder per EZB-Wechselkurs (Frankfurter). Abruf beim Öffnen, wenn der letzte Kurs älter als 15 Minuten ist (einstellbar), zusätzlich alle 6 Stunden im Hintergrund. Fällt die API aus, gilt der letzte gespeicherte Kurs; unter ⚙︎ lässt sich ein Kurs von Hand eintragen.
+- **Wert:** Feingewicht × Spotkurs. Der „realistische Verkaufswert“ zieht einen Händlerabschlag je Metall ab (Standard Gold 2 %, Silber 10 %, Platin 6 %, Palladium 8 %).
+- **Wertentwicklung:** aus den gespeicherten Kursen und dem Bestand am jeweiligen Tag. Die Kurve beginnt mit der Installation; ältere Kurse werden nicht nachgeladen.
+- **Steuerfrei ab:** Kaufdatum + 1 Jahr + 1 Tag (§ 23 EStG). Orientierung, keine Steuerberatung.
+- **Daten:** `~/umbrel/app-data/homestats-edelmetall/data/db/edelmetall.db`, CSV-Export/-Import unter ⚙︎.
+- Lokal testen: `cd edelmetall && pip install -r requirements-dev.txt && python -m pytest -q`
+- Lokal starten: `DB_PATH=./data-dev/edelmetall.db uvicorn edelmetall.main:app --reload`
+- Release: `edelmetall/VERSION` erhöhen, `edelmetall/CHANGES.md` füllen, nach `main` pushen (wie bei Tagesform). Beim ersten Release das Package `homestats-edelmetall` auf GitHub öffentlich stellen.

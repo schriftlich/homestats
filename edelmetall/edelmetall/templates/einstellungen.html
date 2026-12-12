@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block inhalt %}
+<h1>Einstellungen</h1>
+{% if ok == '1' %}<div class="hinweis ok">Gespeichert.</div>
+{% elif ok.startswith('import') %}<div class="hinweis ok">{{ ok[6:] }} Positionen importiert.</div>{% endif %}
+
+<form method="post" action="/einstellungen" class="karte formular">
+  <h2>Händlerabschlag beim Verkauf</h2>
+  <p class="leise klein">Händler kaufen unter Spot an. Daraus ergibt sich der „realistische Verkaufswert“. Bei Silber ist der Abschlag meist deutlich höher als bei Gold.</p>
+  <div class="vier">
+  {% for k, n in METALLE.items() %}
+    <label>{{ n }} (%) <input name="abschlag_{{ k }}" inputmode="decimal" value="{{ e['abschlag_' ~ k]|replace('.', ',') }}"></label>
+  {% endfor %}
+  </div>
+
+  <h2>Kurse</h2>
+  <label>Kurse neu abrufen, wenn älter als (Minuten)
+    <input name="cache_minuten" type="number" min="1" value="{{ e.cache_minuten }}">
+  </label>
+  <table class="tabelle">
+    <thead><tr><th>Metall</th><th class="r">Letzter Kurs/oz</th><th>Stand</th><th>Manuell (€/oz)</th></tr></thead>
+    <tbody>
+    {% for k, n in METALLE.items() %}
+      <tr>
+        <td>{{ n }}</td>
+        <td class="r">{{ letzte[k].eur_pro_oz|eur if k in letzte else '–' }}</td>
+        <td><small>{{ letzte[k].zeitpunkt|datumzeit if k in letzte else '–' }}{% if k in letzte and letzte[k].quelle == 'manuell' %} (manuell){% endif %}</small></td>
+        <td><input name="manuell_{{ k }}" inputmode="decimal" placeholder="nur bei API-Ausfall"></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <button class="knopf">Speichern</button>
+</form>
+
+<section class="karte">
+  <h2>Datensicherung</h2>
+  <p><a class="knopf hell" href="/export/positionen.csv">Positionen als CSV</a>
+     <a class="knopf hell" href="/export/kurse.csv">Kursverlauf als CSV</a></p>
+  <form method="post" action="/import" enctype="multipart/form-data" class="formular">
+    <label>CSV importieren <small class="leise">(Format wie Export; fügt Positionen hinzu, ersetzt nichts)</small>
+      <input type="file" name="datei" accept=".csv" required>
+    </label>
+    <button class="knopf hell">Importieren</button>
+  </form>
+</section>
+{% endblock %}

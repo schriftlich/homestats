@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block inhalt %}
+{% if fehler %}
+<div class="hinweis warn">Kursabruf teilweise fehlgeschlagen ({{ fehler|join(', ') }}). Es wird der letzte gespeicherte Kurs verwendet.</div>
+{% endif %}
+{% if z.fehlende_kurse %}
+<div class="hinweis warn">Kein Kurs vorhanden für: {{ z.fehlende_kurse|join(', ') }}. Unter ⚙︎ kannst du ihn manuell eintragen.</div>
+{% endif %}
+
+{% if leer %}
+<section class="karte leer">
+  <h2>Noch keine Münzen erfasst</h2>
+  <p>Lege deinen ersten Kauf an – Kurse werden dann automatisch abgerufen.</p>
+  <a class="knopf" href="/neu">+ Kauf erfassen</a>
+</section>
+{% else %}
+
+<section class="kpis">
+  <div class="kpi gross">
+    <span>Aktueller Wert (Spot)</span>
+    <strong>{{ z.wert|eur }}</strong>
+    <em class="{{ 'plus' if z.gewinn >= 0 else 'minus' }}">{{ z.gewinn|eur }} · {{ z.gewinn_pct|pct }}</em>
+  </div>
+  <div class="kpi"><span>Investiert</span><strong>{{ z.investiert|eur }}</strong></div>
+  <div class="kpi"><span title="Spot abzüglich Händlerabschlag (⚙︎)">Realistischer Verkaufswert</span><strong>{{ z.verkaufswert|eur }}</strong>
+    <em class="{{ 'plus' if z.verkaufswert - z.investiert >= 0 else 'minus' }}">{{ (z.verkaufswert - z.investiert)|eur }}</em></div>
+  {% if z.realisiert %}<div class="kpi"><span>Realisiert (Verkäufe)</span><strong class="{{ 'plus' if z.realisiert >= 0 else 'minus' }}">{{ z.realisiert|eur }}</strong></div>{% endif %}
+</section>
+
+<section class="karte">
+  <div class="kopf">
+    <h2>Wertentwicklung</h2>
+    <form method="post" action="/kurse/aktualisieren"><button class="klein" title="Kurse jetzt neu laden">↻ Kurse</button></form>
+  </div>
+  {% if punkte >= 2 %}
+  <canvas id="chart" height="220"></canvas>
+  {% else %}
+  <p class="leise">Die Kurve baut sich ab jetzt auf: Die App speichert bei jedem Aufruf und alle 6 Stunden einen Kurs. Nach ein paar Tagen siehst du hier die Entwicklung.</p>
+  {% endif %}
+  <p class="leise klein">Stand: {{ stand|datumzeit }}</p>
+</section>
+
+<section class="karte">
+  <h2>Nach Metall</h2>
+  <table class="tabelle">
+    <thead><tr><th>Metall</th><th class="r">Bestand</th><th class="r">Wert</th><th class="r">+/–</th></tr></thead>
+    <tbody>
+    {% for m in z.je_metall %}
+      <tr>
+        <td><span class="punkt {{ m.metall }}"></span>{{ m.name }} <small class="leise">{{ m.anteil|zahl(0) }} %</small><br><small class="leise">{{ m.kurs|eur }}/oz</small></td>
+        <td class="r"><span class="nw">{{ (m.fein_g / 31.1034768)|zahl(2) }} oz</span><br><small class="leise">{{ m.stueck }} Stk.</small></td>
+        <td class="r"><span class="nw">{{ m.wert|eur(0) }}</span></td>
+        <td class="r {{ 'plus' if m.gewinn >= 0 else 'minus' }}"><span class="nw">{{ m.gewinn|eur(0) }}</span></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+{% if bald_steuerfrei %}
+<section class="karte">
+  <h2>Steuerfrei ab</h2>
+  <p class="leise klein">Gewinne aus physischem Edelmetall sind nach mehr als einem Jahr Haltedauer steuerfrei (§ 23 EStG).</p>
+  <ul class="liste">
+  {% for p, d in bald_steuerfrei %}
+    <li><a href="/position/{{ p.id }}">{{ p.anzahl }}× {{ p.name }}</a><span>{{ d|datum }}</span></li>
+  {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endif %}
+
+<a class="fab" href="/neu" title="Kauf erfassen">+</a>
+
+{% if punkte >= 2 %}
+<script src="/static/chart.umd.min.js"></script>
+<script>
+const daten = {{ reihe_json|safe }};
+const css = getComputedStyle(document.documentElement);
+const fg = css.getPropertyValue('--leise').trim(), gold = css.getPropertyValue('--gold').trim(), linie = css.getPropertyValue('--linie').trim();
+const fmt = new Intl.NumberFormat('de-DE', {style: 'currency', currency: 'EUR', maximumFractionDigits: 0});
+new Chart(document.getElementById('chart'), {
+  type: 'line',
+  data: {
+    labels: daten.map(d => new Date(d.t).toLocaleDateString('de-DE', {day: '2-digit', month: '2-digit', year: '2-digit'})),
+    datasets: [
+      {label: 'Wert', data: daten.map(d => d.w), borderColor: gold, backgroundColor: gold + '22', fill: true, tension: .25, pointRadius: 0, borderWidth: 2},
+      {label: 'Investiert', data: daten.map(d => d.i), borderColor: fg, borderDash: [4, 4], stepped: true, pointRadius: 0, borderWidth: 1.5},
+    ]
+  },
+  options: {
+    interaction: {mode: 'index', intersect: false},
+    plugins: {legend: {labels: {color: fg, boxWidth: 12}}, tooltip: {callbacks: {label: c => c.dataset.label + ': ' + fmt.format(c.parsed.y)}}},
+    scales: {x: {ticks: {color: fg, maxTicksLimit: 6}, grid: {display: false}}, y: {ticks: {color: fg, callback: v => fmt.format(v)}, grid: {color: linie}}}
+  }
+});
+</script>
+{% endif %}
+{% endblock %}
