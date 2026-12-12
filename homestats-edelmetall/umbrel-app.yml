@@ -2,7 +2,7 @@ manifestVersion: 1
 id: homestats-edelmetall
 category: finance
 name: Edelmetall
-version: "0.1.0"
+version: "0.2.0"
 tagline: Münzen und Barren mit Live-Kurs, Wertentwicklung und Steuerfrist
 icon: https://raw.githubusercontent.com/schriftlich/homestats/main/homestats-edelmetall/icon.svg
 description: >-
@@ -24,7 +24,13 @@ description: >-
 
   Kurse von gold-api.com und EZB-Wechselkurse, ohne API-Schlüssel. Keine Anlage- oder Steuerberatung.
 releaseNotes: >-
-  - Erste Version: Münzen und Barren mit Kaufpreis erfassen, Live-Kurs beim Öffnen, Wertentwicklung, realistischer Verkaufswert und Datum der Steuerfreiheit
+  - Wertentwicklung ab 2019: Monatsmittel für Gold, Silber und Platin (Weltbank, in Euro umgerechnet mit EZB-Kursen) sind eingebaut, danach Tageskurse
+
+
+  - Diagramm mit echter Zeitachse und Jahresbeschriftung
+
+
+  - Palladium (ohne Historie) zählt in der Vergangenheit mit dem Kaufpreis, statt die Kurve zu unterbrechen
 
 developer: schriftlich
 website: https://github.com/schriftlich/homestats
