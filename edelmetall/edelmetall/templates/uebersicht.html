@@ -35,9 +35,9 @@
   {% if punkte >= 2 %}
   <canvas id="chart" height="220"></canvas>
   {% else %}
-  <p class="leise">Die Kurve baut sich ab jetzt auf: Die App speichert bei jedem Aufruf und alle 6 Stunden einen Kurs. Nach ein paar Tagen siehst du hier die Entwicklung.</p>
+  <p class="leise">Die Kurve erscheint, sobald Kurse für mindestens zwei Tage seit deinem ersten Kauf vorliegen.</p>
   {% endif %}
-  <p class="leise klein">Stand: {{ stand|datumzeit }}</p>
+  <p class="leise klein">Stand: {{ stand|datumzeit }} {% if historie_bis %}· bis {{ historie_bis }} Monatsmittel (Weltbank, EZB), danach Tageskurse. Palladium ohne Historie.{% endif %}</p>
 </section>
 
 <section class="karte">
@@ -79,19 +79,34 @@ const daten = {{ reihe_json|safe }};
 const css = getComputedStyle(document.documentElement);
 const fg = css.getPropertyValue('--leise').trim(), gold = css.getPropertyValue('--gold').trim(), linie = css.getPropertyValue('--linie').trim();
 const fmt = new Intl.NumberFormat('de-DE', {style: 'currency', currency: 'EUR', maximumFractionDigits: 0});
+const tag = new Intl.DateTimeFormat('de-DE', {day: '2-digit', month: '2-digit', year: 'numeric'});
+const monat = new Intl.DateTimeFormat('de-DE', {month: 'short', year: '2-digit'});
+const spanne = daten.length ? daten[daten.length - 1].t - daten[0].t : 0;
 new Chart(document.getElementById('chart'), {
   type: 'line',
   data: {
-    labels: daten.map(d => new Date(d.t).toLocaleDateString('de-DE', {day: '2-digit', month: '2-digit', year: '2-digit'})),
     datasets: [
-      {label: 'Wert', data: daten.map(d => d.w), borderColor: gold, backgroundColor: gold + '22', fill: true, tension: .25, pointRadius: 0, borderWidth: 2},
-      {label: 'Investiert', data: daten.map(d => d.i), borderColor: fg, borderDash: [4, 4], stepped: true, pointRadius: 0, borderWidth: 1.5},
+      {label: 'Wert', data: daten.map(d => ({x: d.t, y: d.w})), borderColor: gold, backgroundColor: gold + '22', fill: true, tension: .2, pointRadius: 0, borderWidth: 2},
+      {label: 'Investiert', data: daten.map(d => ({x: d.t, y: d.i})), borderColor: fg, borderDash: [4, 4], stepped: true, pointRadius: 0, borderWidth: 1.5},
     ]
   },
   options: {
+    parsing: false,
     interaction: {mode: 'index', intersect: false},
-    plugins: {legend: {labels: {color: fg, boxWidth: 12}}, tooltip: {callbacks: {label: c => c.dataset.label + ': ' + fmt.format(c.parsed.y)}}},
-    scales: {x: {ticks: {color: fg, maxTicksLimit: 6}, grid: {display: false}}, y: {ticks: {color: fg, callback: v => fmt.format(v)}, grid: {color: linie}}}
+    plugins: {legend: {labels: {color: fg, boxWidth: 12}},
+              tooltip: {callbacks: {title: i => tag.format(new Date(i[0].parsed.x)), label: c => c.dataset.label + ': ' + fmt.format(c.parsed.y)}}},
+    scales: {
+      x: {type: 'linear', min: daten[0].t, max: daten[daten.length - 1].t,
+          afterBuildTicks: ax => {
+            if (spanne < 2 * 365 * 864e5) return;
+            const t = [], j0 = new Date(ax.min).getFullYear() + 1, j1 = new Date(ax.max).getFullYear();
+            const schritt = Math.ceil((j1 - j0 + 1) / 6);
+            for (let j = j0; j <= j1; j += schritt) t.push({value: new Date(j, 0, 1).getTime()});
+            ax.ticks = t;
+          },
+          ticks: {color: fg, maxTicksLimit: 6, callback: v => spanne >= 2 * 365 * 864e5 ? new Date(v).getFullYear() : (spanne > 120 * 864e5 ? monat : tag).format(new Date(v))}, grid: {display: false}},
+      y: {ticks: {color: fg, callback: v => fmt.format(v)}, grid: {color: linie}}
+    }
   }
 });
 </script>

@@ -67,24 +67,22 @@ def entwicklung(
     kurse: dict[date, dict[str, float]],
 ) -> list[dict]:
     """Depotwert und investiertes Kapital je Tag, für den Kurse vorliegen.
-    Fehlt für ein Metall am Tag ein Kurs, wird der letzte bekannte genommen."""
+    Fehlt für ein Metall am Tag ein Kurs, wird der letzte bekannte genommen.
+    Gibt es noch gar keinen (z. B. Palladium vor der Installation), zählt die
+    Position mit ihrem Kaufpreis."""
     letzte: dict[str, float] = {}
     reihe = []
     for tag in sorted(kurse):
         letzte.update(kurse[tag])
         wert = 0.0
         investiert = 0.0
-        vollstaendig = True
         for p in positionen:
             if not p.gehalten_am(tag):
                 continue
             investiert += p.kaufpreis
             kurs = letzte.get(p.metall)
-            if kurs is None:
-                vollstaendig = False
-                continue
-            wert += p.fein_oz_gesamt * kurs
-        if investiert and vollstaendig:
+            wert += p.kaufpreis if kurs is None else p.fein_oz_gesamt * kurs
+        if investiert:
             reihe.append({"tag": tag, "wert": round(wert, 2), "investiert": round(investiert, 2)})
     return reihe
 

@@ -1,7 +1,10 @@
+import csv
 import os
 import sqlite3
 from contextlib import contextmanager
 from datetime import date, datetime
+
+from pathlib import Path
 
 from .calc import Position
 
@@ -35,6 +38,9 @@ CREATE TABLE IF NOT EXISTS einstellungen (
 );
 """
 
+HISTORIE = Path(__file__).parent / "data" / "historie.csv"
+QUELLE_HISTORIE = "Weltbank/EZB (Monatsmittel)"
+
 STANDARD_EINSTELLUNGEN = {
     "abschlag_XAU": "2",
     "abschlag_XAG": "10",
@@ -61,6 +67,19 @@ def init():
         con.executescript(SCHEMA)
         for k, v in STANDARD_EINSTELLUNGEN.items():
             con.execute("INSERT OR IGNORE INTO einstellungen VALUES (?, ?)", (k, v))
+        historie_einspielen(con)
+
+
+def historie_einspielen(con) -> int:
+    """Monatsmittel ab 2019 (Weltbank, EZB) als Kurspunkte zur Monatsmitte.
+    Läuft bei jedem Start; eine neuere historie.csv überschreibt alte Werte."""
+    if not HISTORIE.exists():
+        return 0
+    with HISTORIE.open() as f:
+        zeilen = [(f"{r['monat']}-15T12:00:00", r["metall"], float(r["eur_pro_oz"]), QUELLE_HISTORIE)
+                  for r in csv.DictReader(f)]
+    con.executemany("INSERT OR REPLACE INTO kurse VALUES (?, ?, ?, ?)", zeilen)
+    return len(zeilen)
 
 
 def _d(s):

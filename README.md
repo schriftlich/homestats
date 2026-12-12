@@ -196,7 +196,8 @@ Bestand an Gold-, Silber-, Platin- und Palladiummünzen bzw. -barren mit Kaufpre
 
 - **Kurse:** gold-api.com (kostenlos, ohne Schlüssel), EUR direkt oder per EZB-Wechselkurs (Frankfurter). Abruf beim Öffnen, wenn der letzte Kurs älter als 15 Minuten ist (einstellbar), zusätzlich alle 6 Stunden im Hintergrund. Fällt die API aus, gilt der letzte gespeicherte Kurs; unter ⚙︎ lässt sich ein Kurs von Hand eintragen.
 - **Wert:** Feingewicht × Spotkurs. Der „realistische Verkaufswert“ zieht einen Händlerabschlag je Metall ab (Standard Gold 2 %, Silber 10 %, Platin 6 %, Palladium 8 %).
-- **Wertentwicklung:** aus den gespeicherten Kursen und dem Bestand am jeweiligen Tag. Die Kurve beginnt mit der Installation; ältere Kurse werden nicht nachgeladen.
+- **Wertentwicklung:** aus den gespeicherten Kursen und dem Bestand am jeweiligen Tag. Ab 2019 sind Monatsmittel eingebaut (`edelmetall/edelmetall/data/historie.csv`: Weltbank „Pink Sheet“ in USD, umgerechnet mit EZB-Monatsmitteln), danach zählen die live abgerufenen Kurse. Palladium hat keine Historie und zählt bis zum ersten Live-Kurs mit dem Kaufpreis.
+- **Historie erneuern** (optional, z. B. einmal im Jahr): `cd edelmetall && pip install openpyxl httpx && python tools/historie_aktualisieren.py <URL der CMO-Historical-Data-Monthly.xlsx>` – die aktuelle Datei verlinkt <https://www.worldbank.org/commodities>. Danach VERSION erhöhen und pushen.
 - **Steuerfrei ab:** Kaufdatum + 1 Jahr + 1 Tag (§ 23 EStG). Orientierung, keine Steuerberatung.
 - **Daten:** `~/umbrel/app-data/homestats-edelmetall/data/db/edelmetall.db`, CSV-Export/-Import unter ⚙︎.
 - Lokal testen: `cd edelmetall && pip install -r requirements-dev.txt && python -m pytest -q`

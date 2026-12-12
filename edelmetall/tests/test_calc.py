@@ -54,3 +54,10 @@ def test_entwicklung_haelt_bestand_nach_datum():
 
 def test_entwicklung_vor_erstem_kauf_leer():
     assert entwicklung([pos(kaufdatum=date(2026, 5, 1))], {date(2026, 4, 1): {"XAU": 1}}) == []
+
+
+def test_entwicklung_ohne_kurs_zaehlt_kaufpreis():
+    pd = pos(id=3, metall="XPD", kaufdatum=date(2026, 1, 1), kaufpreis=1000)
+    au = pos(kaufdatum=date(2026, 1, 1), kaufpreis=5000)
+    r = entwicklung([pd, au], {date(2026, 1, 2): {"XAU": 3000}})
+    assert r[0]["wert"] == pytest.approx(1000 + 6000)

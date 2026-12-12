@@ -47,3 +47,22 @@ def test_ungueltige_eingabe_wird_abgelehnt(client):
         "kaufdatum": "2026-01-05", "kaufpreis": "100",
     })
     assert r.status_code == 200 and "Bitte die Eingaben prüfen" in r.text
+
+
+def test_historie_ab_2019_eingespielt(client):
+    with db.verbindung() as con:
+        n = con.execute("SELECT COUNT(*) FROM kurse WHERE quelle = ?", (db.QUELLE_HISTORIE,)).fetchone()[0]
+        erster = con.execute("SELECT MIN(zeitpunkt) FROM kurse WHERE metall = 'XAU'").fetchone()[0]
+        db.historie_einspielen(con)  # zweiter Lauf erzeugt keine Dubletten
+        n2 = con.execute("SELECT COUNT(*) FROM kurse WHERE quelle = ?", (db.QUELLE_HISTORIE,)).fetchone()[0]
+    assert n >= 3 * 12 * 7 and n == n2
+    assert erster.startswith("2019-01")
+
+
+def test_kurve_mit_altem_kauf(client):
+    client.post("/speichern", data={
+        "name": "Krügerrand 2019", "metall": "XAU", "feingewicht_g": "31,1035",
+        "anzahl": "1", "kaufdatum": "2019-03-10", "kaufpreis": "1150",
+    })
+    seite = client.get("/").text
+    assert 'id="chart"' in seite and "Monatsmittel" in seite

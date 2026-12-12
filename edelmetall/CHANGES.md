@@ -1,1 +1,3 @@
-- Erste Version: Münzen und Barren mit Kaufpreis erfassen, Live-Kurs beim Öffnen, Wertentwicklung, realistischer Verkaufswert und Datum der Steuerfreiheit
+- Wertentwicklung ab 2019: Monatsmittel für Gold, Silber und Platin (Weltbank, in Euro umgerechnet mit EZB-Kursen) sind eingebaut, danach Tageskurse
+- Diagramm mit echter Zeitachse und Jahresbeschriftung
+- Palladium (ohne Historie) zählt in der Vergangenheit mit dem Kaufpreis, statt die Kurve zu unterbrechen

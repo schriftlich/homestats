@@ -46,6 +46,18 @@ VORLAGEN = {
 }
 
 
+def _historie_bis() -> str:
+    try:
+        letzte = db.HISTORIE.read_text().strip().splitlines()[-1].split(",")[0]
+        j, m = letzte.split("-")
+        return f"{m}/{j}"
+    except Exception:
+        return ""
+
+
+HISTORIE_BIS = _historie_bis()
+
+
 def gehaltene_metalle() -> list[str]:
     m = {p.metall for p in db.positionen() if p.verkauft_am is None}
     return sorted(m or {"XAU", "XAG"})
@@ -145,8 +157,9 @@ def _uebersicht(request, fehler):
     stand = max((v["zeitpunkt"] for v in letzte.values()), default=None)
     return tpl.TemplateResponse(request, "uebersicht.html", {
         "z": z, "letzte": letzte, "stand": stand, "fehler": fehler,
-        "reihe_json": json.dumps([{"t": r["tag"].isoformat(), "w": r["wert"], "i": r["investiert"]} for r in reihe]),
-        "punkte": len(reihe), "bald_steuerfrei": bald_steuerfrei, "leer": not pos,
+        "reihe_json": json.dumps([{"t": datetime.combine(r["tag"], datetime.min.time()).timestamp() * 1000,
+                                    "w": r["wert"], "i": r["investiert"]} for r in reihe]),
+        "punkte": len(reihe), "historie_bis": HISTORIE_BIS, "bald_steuerfrei": bald_steuerfrei, "leer": not pos,
     })
 
 
