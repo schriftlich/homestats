@@ -26,7 +26,9 @@
     <input type="hidden" name="kind" value="{{ plan.kind }}">
     <div class="fields2">
       <div><label for="albumartist">{{ 'Autor' if book else 'Interpret (Album)' }}</label>
-        <input id="albumartist" name="albumartist" value="{{ plan.albumartist }}" {{ 'required' if book }} autocomplete="off"></div>
+        <input id="albumartist" name="albumartist" value="{{ plan.albumartist }}" {{ 'required' if book }} autocomplete="off">
+        <input type="hidden" name="albumartist_prev" value="{{ plan.albumartist }}">
+        {% if not book and g.tracks|length > 1 %}<button class="btn small" type="button" id="artist-all" style="margin-top:6px">Für alle {{ g.tracks|length }} Titel setzen</button>{% endif %}</div>
       <div><label for="album">{{ 'Buchtitel' if book else 'Album' }}</label>
         <input id="album" name="album" value="{{ plan.album }}" required autocomplete="off"></div>
       {% if book %}
@@ -50,7 +52,7 @@
     <h2>{{ 'Dateien' if book else 'Titel' }}</h2>
     <ul class="tracks">
       {% for t in g.tracks %}
-      {% set item = (plan.items|selectattr('track_id', 'equalto', t.id)|first) %}
+      {% set item = items_by_id.get(t.id) %}
       {% set p = g.proposals[t.id] %}
       <li class="{{ '' if t.id in selected else 'off' }}">
         <div class="line">
@@ -83,6 +85,12 @@
   <div class="actions"><button class="btn danger small" name="action" value="ignore" type="submit" formnovalidate>Ausblenden (nicht bearbeiten)</button></div>
 </form>
 <script>
+  var all = document.getElementById('artist-all');
+  if (all) all.addEventListener('click', function () {
+    // Einzel-Interpreten leeren = alle Titel bekommen den Albuminterpreten
+    document.querySelectorAll('.tracks input[name^="artist-"]').forEach(function (i) { i.value = ''; });
+    all.textContent = 'Erledigt – „Vorschau aktualisieren“ oder „Übernehmen“';
+  });
   document.querySelectorAll('.tracks input[type=checkbox]').forEach(function (c) {
     c.addEventListener('change', function () { c.closest('li').classList.toggle('off', !c.checked); });
   });

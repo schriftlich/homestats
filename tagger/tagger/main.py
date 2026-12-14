@@ -18,6 +18,9 @@ from .guess import HOERBUCH, MUSIK, Group
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("tagger")
 BASE = Path(__file__).parent
+# Starlette nimmt standardmäßig höchstens 1000 Formularfelder an. Eine Gruppe hat 4 Felder pro Datei –
+# eine komplette Edition mit 1700+ Dateien sprengt das sonst.
+MAX_FORM_FIELDS = 200_000
 worker: lib.AutoWorker | None = None
 
 
@@ -84,6 +87,13 @@ def clean(v) -> str:
 
 def plan_from_form(g: Group, form, settings: lib.Settings) -> lib.Plan:
     kind = form.get("kind") if form.get("kind") in (MUSIK, HOERBUCH) else g.kind
+    albumartist = clean(form.get("albumartist"))
+    # Albuminterpret oben geändert: Titel, die noch den alten Albuminterpreten (oder den erkannten
+    # Vorschlag) tragen, bekommen den neuen. Abweichende Einzel-Interpreten bleiben, wie sie sind.
+    prev = clean(form.get("albumartist_prev"))
+    follow = set()
+    if albumartist and prev and albumartist != prev:
+        follow = {prev.casefold(), clean(g.albumartist).casefold()} - {""}
     items = []
     for t in g.tracks:
         if not form.get(f"on-{t.id}"):
@@ -92,11 +102,12 @@ def plan_from_form(g: Group, form, settings: lib.Settings) -> lib.Plan:
         items.append(lib.Item(
             track_id=t.id,
             title=clean(form.get(f"title-{t.id}")) or g.proposals[t.id].title,
-            artist=clean(form.get(f"artist-{t.id}")),
+            artist="" if clean(form.get(f"artist-{t.id}")).casefold() in follow
+            else clean(form.get(f"artist-{t.id}")),
             track=int(raw) if raw.isdigit() and 0 < int(raw) < 1000 else None,
         ))
     return lib.Plan(
-        group_id=g.id, kind=kind, album=clean(form.get("album")), albumartist=clean(form.get("albumartist")),
+        group_id=g.id, kind=kind, album=clean(form.get("album")), albumartist=albumartist,
         year=clean(form.get("year"))[:4], genre=clean(form.get("genre")), narrator=clean(form.get("narrator")),
         move=form.get("target", "move") == "move", items=items,
     )
@@ -125,12 +136,13 @@ def group_page(request: Request, gid: str):
     settings = lib.load_settings()
     plan = lib.plan_from_group(g, settings)
     return render(request, "group.html", g=g, plan=plan, box=box, settings=settings,
+                  items_by_id={i.track_id: i for i in plan.items},
                   targets=lib.preview_targets(plan, box.files, settings), selected={t.id for t in g.tracks})
 
 
 @app.post("/gruppe/{gid}", response_class=HTMLResponse)
 async def group_post(request: Request, gid: str):
-    form = await request.form()
+    form = await request.form(max_fields=MAX_FORM_FIELDS)
     box = lib.load_inbox()
     g = find_group(box, gid)
     settings = lib.load_settings()
@@ -161,7 +173,8 @@ async def group_post(request: Request, gid: str):
                 return redirect("/", msg=text)
     else:
         err = None
-    return render(request, "group.html", g=g, plan=plan, box=box, settings=settings, err=err,
+    return render(request, "group.html", g=g, plan=plan, box=box, settings=settings,
+                  items_by_id={i.track_id: i for i in plan.items}, err=err,
                   targets=lib.preview_targets(plan, box.files, settings), selected={i.track_id for i in plan.items})
 
 

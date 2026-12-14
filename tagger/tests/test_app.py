@@ -296,3 +296,28 @@ def test_kaputte_einstellungen_fallen_auf_standard_zurueck(env):
     (library.data_dir() / "settings.json").write_text('{"music_dir": "../..", "audiobooks_dir": "abs"}')
     s = library.load_settings()
     assert (s.music_dir, s.audiobooks_dir) == ("music", "abs")
+
+
+def test_grosse_gruppe_und_interpret_fuer_alle(client, env):
+    """Komplette Edition: >1000 Dateien in einem Ordner, Albuminterpret oben ändern gilt für alle."""
+    folder = env / "metube" / "Bach Complete Edition"
+    for i in range(1300):
+        make_mp3(folder / f"Kantate {i}.mp3", f"Kantate {i}", "Brilliant Classics", cover=False)
+    from tagger import library
+    library._cache.clear()
+    gid = gid_for(client, "Bach Complete Edition")
+    g = next(g for g in library.load_inbox().groups if g.id == gid)
+    data = {"kind": "musik", "album": "Bach Edition", "albumartist": "Johann Sebastian Bach",
+            "albumartist_prev": g.albumartist, "target": "move"}
+    for t in g.tracks:
+        data |= {f"on-{t.id}": "1", f"title-{t.id}": g.proposals[t.id].title,
+                 f"artist-{t.id}": g.albumartist, f"track-{t.id}": ""}
+    data[f"artist-{g.tracks[0].id}"] = "Ton Koopman"   # bewusst abweichender Einzel-Interpret bleibt
+    r = client.post(f"/gruppe/{gid}", data={**data, "action": "preview"})
+    assert r.status_code == 200 and "Für alle 1300 Titel setzen" in r.text
+    r = client.post(f"/gruppe/{gid}", data={**data, "action": "apply"})
+    assert r.status_code == 200 and "1300 Datei(en) übernommen" in r.text
+    files = list((env / "music" / "Johann Sebastian Bach" / "Bach Edition").glob("*.mp3"))
+    assert len(files) == 1300
+    artists = {str(ID3(f)["TPE1"]) for f in files}
+    assert artists == {"Johann Sebastian Bach", "Ton Koopman"}
