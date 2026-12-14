@@ -159,7 +159,7 @@ Die App hängt `~/umbrel/data/storage/downloads` als `/downloads` ein (wie MeTub
 
 - Lokal testen: `cd tagger && pip install -r requirements-dev.txt && python -m pytest -q` – die Erkennung wird gegen 236 echte MeTube-Titel geprüft (`tests/corpus.json`).
 - Lokal starten: `TAGGER_DOWNLOADS=/pfad/zu/downloads TAGGER_DATA_DIR=./data-dev uvicorn tagger.main:app --reload`
-- Release: Tag `tagger-v1.2.3` (Workflow „Release MP3-Tagger“). Beim ersten Release das Package `homestats-tagger` auf GitHub öffentlich stellen.
+- Release: `tagger/VERSION` erhöhen, `tagger/CHANGES.md` anpassen, nach main pushen (Workflow „Release MP3-Tagger“ legt das Tag an). Alternativ Tag `tagger-v1.2.3` pushen. Beim ersten Release das Package `homestats-tagger` auf GitHub öffentlich stellen.
 
 ## Tagesform
 

@@ -1,0 +1,3 @@
+- Zielordner für Musik und Hörbücher lassen sich in den Einstellungen festlegen (Unterordner von Downloads)
+- Große Ordner mit über 1000 Dateien (z. B. komplette Editionen) lassen sich in einem Rutsch taggen
+- Albuminterpret oben ändern gilt für alle Titel; neuer Knopf „Für alle Titel setzen“
