@@ -141,6 +141,7 @@ Liest den MeTube-Ordner (`Downloads/metube`), schlägt saubere Tags vor und sort
 
 - **Musik** → `Downloads/music/<Interpret>/<Album>/<Nr - >Titel.mp3` (Navidrome)
 - **Hörbücher/Hörspiele** → `Downloads/audiobooks/<Autor>/<Buch {Sprecher}>/<Titel>.mp3` bzw. `<Buch (Hörspiel)>` (Audiobookshelf)
+- Die Zielordner `music` und `audiobooks` lassen sich unter *Einstellungen → Zielordner* ändern (beliebiger Unterordner von Downloads, z. B. `Medien/Hörbücher`). Schon einsortierte Dateien bleiben liegen; Navidrome bzw. Audiobookshelf müssen den neuen Ordner als Bibliothek kennen.
 - Alternativ „Hier lassen“: nur Tags und Dateiname, die Datei bleibt im MeTube-Ordner.
 
 So wird erkannt:

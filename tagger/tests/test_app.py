@@ -241,3 +241,58 @@ def test_marker_alone_does_not_hide(client, env):
     old = time.time() - 3600
     os.utime(f, (old, old))
     assert "Herr der Ringe" in client.get("/").text
+
+
+def test_zielordner_einstellen(client, env):
+    r = client.post("/einstellungen", data={"move": "1", "square_cover": "1", "strip_description": "1",
+                                            "auto_minutes": "15", "music_dir": "Downloads/Medien/Musik/",
+                                            "audiobooks_dir": "hoerbuecher"})
+    assert r.status_code == 200 and "Gespeichert" in r.text
+    from tagger import library
+    s = library.load_settings()
+    assert (s.music_dir, s.audiobooks_dir) == ("Medien/Musik", "hoerbuecher")
+    assert 'value="Medien/Musik"' in client.get("/einstellungen").text
+
+    r = client.post("/alle")
+    assert r.status_code == 200
+    assert (env / "Medien" / "Musik" / "Rend Collective" / "Good News" / "Yahweh.mp3").exists()
+    assert not (env / "music").exists()
+
+    # Rückgängig räumt Album-/Interpretenordner weg, der Zielordner selbst bleibt
+    for e in library.history():
+        client.post(f"/verlauf/{e['id']}/rueckgaengig")
+    assert (env / "Medien" / "Musik").is_dir()
+    assert not (env / "Medien" / "Musik" / "Rend Collective").exists()
+
+
+def test_hoerbuch_in_eigenen_ordner(client, env):
+    client.post("/einstellungen", data={"move": "1", "auto_minutes": "15",
+                                        "music_dir": "music", "audiobooks_dir": "Hörbücher"})
+    gid = gid_for(client, "Herr der Ringe")
+    client.post(f"/gruppe/{gid}", data={"action": "as-hoerbuch"})
+    r = client.get(f"/gruppe/{gid}")
+    assert "Hörbücher/" in r.text and "audiobooks/" not in r.text
+
+
+@pytest.mark.parametrize("music,books,fehler", [
+    ("../etc", "audiobooks", ".."),
+    ("metube/musik", "audiobooks", "Eingang"),
+    ("", "audiobooks", "Unterordner"),
+    ("music", "music", "getrennte"),
+    ("music", "music/hoerbuecher", "getrennte"),
+    (".versteckt", "audiobooks", "Versteckte"),
+])
+def test_zielordner_ungueltig(client, env, music, books, fehler):
+    r = client.post("/einstellungen", data={"move": "1", "auto_minutes": "15",
+                                            "music_dir": music, "audiobooks_dir": books})
+    assert r.status_code == 200 and "Nicht gespeichert" in r.text and fehler in r.text
+    from tagger import library
+    s = library.load_settings()
+    assert (s.music_dir, s.audiobooks_dir) == ("music", "audiobooks")
+
+
+def test_kaputte_einstellungen_fallen_auf_standard_zurueck(env):
+    from tagger import library
+    (library.data_dir() / "settings.json").write_text('{"music_dir": "../..", "audiobooks_dir": "abs"}')
+    s = library.load_settings()
+    assert (s.music_dir, s.audiobooks_dir) == ("music", "abs")

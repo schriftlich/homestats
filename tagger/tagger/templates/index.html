@@ -13,7 +13,7 @@
 <form method="post" action="/alle" class="card">
   <h2>Alles Sichere auf einmal</h2>
   <p class="hint">{{ sure|length }} Gruppe(n) mit {{ sure|map(attribute='tracks')|map('length')|sum }} Dateien sind eindeutig erkannt.
-    {% if settings.move %}Sie werden getaggt und nach <b>music/</b> bzw. <b>audiobooks/</b> verschoben.{% else %}Sie werden getaggt und im Eingang umbenannt.{% endif %}
+    {% if settings.move %}Sie werden getaggt und nach <b>{{ settings.music_dir }}/</b> bzw. <b>{{ settings.audiobooks_dir }}/</b> verschoben.{% else %}Sie werden getaggt und im Eingang umbenannt.{% endif %}
     Alles lässt sich im Verlauf rückgängig machen.</p>
   <button class="btn primary block" type="submit">{{ sure|length }} Gruppe(n) übernehmen</button>
 </form>

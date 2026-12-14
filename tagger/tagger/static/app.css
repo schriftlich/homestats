@@ -262,3 +262,10 @@ a.plain { color: inherit; text-decoration: none; }
 .paths { font-size: .8rem; color: var(--text-2); margin: 4px 0 0; padding-left: 18px; word-break: break-word; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .82rem; }
 .list li.undone { opacity: .5; }
+
+/* Zielordner */
+.folder-input { display: flex; align-items: center; gap: 8px; }
+.folder-input input { flex: 1; min-width: 0; font-size: 16px; }
+.folder-input .badge { flex: none; }
+input[aria-invalid=true] { border-color: var(--bad); }
+.hint.error { color: var(--bad); }

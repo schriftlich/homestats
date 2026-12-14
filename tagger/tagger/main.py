@@ -125,7 +125,7 @@ def group_page(request: Request, gid: str):
     settings = lib.load_settings()
     plan = lib.plan_from_group(g, settings)
     return render(request, "group.html", g=g, plan=plan, box=box, settings=settings,
-                  targets=lib.preview_targets(plan, box.files), selected={t.id for t in g.tracks})
+                  targets=lib.preview_targets(plan, box.files, settings), selected={t.id for t in g.tracks})
 
 
 @app.post("/gruppe/{gid}", response_class=HTMLResponse)
@@ -162,7 +162,7 @@ async def group_post(request: Request, gid: str):
     else:
         err = None
     return render(request, "group.html", g=g, plan=plan, box=box, settings=settings, err=err,
-                  targets=lib.preview_targets(plan, box.files), selected={i.track_id for i in plan.items})
+                  targets=lib.preview_targets(plan, box.files, settings), selected={i.track_id for i in plan.items})
 
 
 @app.post("/alle")
@@ -213,15 +213,38 @@ def history_undo(entry_id: str):
 
 @app.get("/einstellungen", response_class=HTMLResponse)
 def settings_page(request: Request):
-    box = lib.load_inbox()
+    return render(request, "settings.html", **settings_ctx())
+
+
+def folder_info(p: Path) -> dict:
     dl = lib.downloads()
-    folders = []
-    for label, p in (("Eingang (MeTube)", lib.inbox()), ("Musik (Navidrome)", dl / "music"),
-                     ("Hörbücher (Audiobookshelf)", dl / "audiobooks")):
-        folders.append({"label": label, "path": p.relative_to(dl).as_posix() if p.is_relative_to(dl) else str(p),
-                        "exists": p.is_dir(), "writable": p.is_dir() and os.access(p, os.W_OK)})
-    return render(request, "settings.html", settings=lib.load_settings(), folders=folders, box=box,
-                  worker=worker)
+    return {"path": p.relative_to(dl).as_posix() if p.is_relative_to(dl) else str(p),
+            "exists": p.is_dir(), "writable": p.is_dir() and os.access(p, os.W_OK)}
+
+
+def folder_choices() -> list[str]:
+    """Vorschläge für die Zielordner: vorhandene Ordner in Downloads (zwei Ebenen, ohne Eingang)."""
+    dl, box = lib.downloads(), lib.inbox()
+    out = []
+    try:
+        for d in sorted(dl.iterdir()):
+            if not d.is_dir() or d.name.startswith(".") or d == box:
+                continue
+            out.append(d.name)
+            out += [f"{d.name}/{e.name}" for e in sorted(d.iterdir())
+                    if e.is_dir() and not e.name.startswith(".") and e != box and not box.is_relative_to(e)][:20]
+    except OSError:
+        pass
+    return out[:200]
+
+
+def settings_ctx(settings: lib.Settings | None = None, **extra) -> dict:
+    s = settings or lib.load_settings()
+    dl = lib.downloads()
+    folders = {"inbox": folder_info(lib.inbox()), "music": folder_info(dl / s.music_dir),
+               "audiobooks": folder_info(dl / s.audiobooks_dir)}
+    return {"settings": s, "folders": folders, "choices": folder_choices(), "box": lib.load_inbox(),
+            "worker": worker, **extra}
 
 
 @app.post("/einstellungen")
@@ -236,6 +259,24 @@ async def settings_post(request: Request):
         s.auto_minutes = max(5, min(1440, int(form.get("auto_minutes") or 15)))
     except ValueError:
         pass
+    errors = {}
+    for field, label in (("music_dir", "Musik"), ("audiobooks_dir", "Hörbücher")):
+        if field not in form:
+            continue   # Feld nicht mitgeschickt: bisherigen Ordner behalten
+        value = form.get(field)
+        try:
+            setattr(s, field, lib.clean_folder(value))
+        except ValueError as e:
+            errors[field] = f"{label}: {e}"
+            setattr(s, field, clean(value))
+    m, a = s.music_dir, s.audiobooks_dir
+    if not errors and (m == a or a.startswith(m + "/") or m.startswith(a + "/")):
+        errors["audiobooks_dir"] = ("Hörbücher: Musik und Hörbücher brauchen getrennte Ordner, die nicht "
+                                    "ineinander liegen – sonst tauchen Hörbücher in Navidrome auf.")
+    if errors:
+        # nichts speichern, Formular mit den Eingaben und Fehlern erneut zeigen
+        return render(request, "settings.html", **settings_ctx(s, folder_errors=errors,
+                                                                err="Nicht gespeichert: " + " ".join(errors.values())))
     lib.save_settings(s)
     if worker and s.auto:
         worker.last_run = None   # gleich beim nächsten Durchlauf prüfen

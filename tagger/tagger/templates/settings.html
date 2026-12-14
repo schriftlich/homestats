@@ -4,8 +4,25 @@
 <h1>Einstellungen</h1>
 <form method="post" action="/einstellungen" class="card">
   <h2>Beim Übernehmen</h2>
-  <label class="check"><input type="checkbox" name="move" value="1" {{ 'checked' if settings.move }}>In Navidrome (music) bzw. Audiobookshelf (audiobooks) einsortieren</label>
+  <label class="check"><input type="checkbox" name="move" value="1" {{ 'checked' if settings.move }}>In die Zielordner einsortieren (Navidrome bzw. Audiobookshelf)</label>
   <p class="hint">Sonst bleiben die Dateien im MeTube-Ordner und werden nur getaggt und umbenannt.</p>
+
+  <h2 style="margin-top:22px">Zielordner</h2>
+  <p class="hint">Unterordner von Downloads. Fehlende Ordner werden beim ersten Einsortieren angelegt.</p>
+  {% set fe = folder_errors or {} %}
+  {% for key, label, app in (('music', 'Musik', 'Navidrome'), ('audiobooks', 'Hörbücher', 'Audiobookshelf')) %}
+  {% set f = folders[key] %}
+  <label for="{{ key }}_dir">{{ label }} <span class="muted">({{ app }})</span></label>
+  <div class="folder-input">
+    <span class="mono muted">Downloads/</span>
+    <input id="{{ key }}_dir" name="{{ key }}_dir" value="{{ settings[key ~ '_dir'] }}" list="folder-choices" required
+           autocomplete="off" spellcheck="false" class="mono" {% if fe[key ~ '_dir'] %}aria-invalid="true"{% endif %}>
+    {% if not fe[key ~ '_dir'] %}{% if f.writable %}<span class="badge ok">ok</span>{% elif f.exists %}<span class="badge warn">nur lesen</span>{% else %}<span class="badge">neu</span>{% endif %}{% endif %}
+  </div>
+  {% if fe[key ~ '_dir'] %}<p class="hint error">{{ fe[key ~ '_dir'] }}</p>{% endif %}
+  {% endfor %}
+  <datalist id="folder-choices">{% for c in choices %}<option value="{{ c }}">{% endfor %}</datalist>
+  <p class="hint">Schon einsortierte Dateien bleiben, wo sie sind. Wenn du den Ordner änderst, muss Navidrome bzw. Audiobookshelf den neuen Ordner auch sehen (Bibliothek in der jeweiligen App anpassen).</p>
   <label class="check"><input type="checkbox" name="square_cover" value="1" {{ 'checked' if settings.square_cover }}>Cover quadratisch zuschneiden</label>
   <p class="hint">YouTube-Vorschaubilder sind 16:9; Navidrome und Audiobookshelf zeigen quadratische Cover.</p>
   <label class="check"><input type="checkbox" name="strip_description" value="1" {{ 'checked' if settings.strip_description }}>Videobeschreibung entfernen</label>
@@ -21,14 +38,11 @@
 </form>
 
 <div class="card">
-  <h2>Ordner</h2>
+  <h2>Eingang</h2>
   <ul class="list">
-    {% for f in folders %}
-    <li><div class="main"><div class="title">{{ f.label }}</div><div class="meta mono">Downloads/{{ f.path }}</div></div>
-      {% if f.writable %}<span class="badge ok">ok</span>{% elif f.exists %}<span class="badge warn">nur lesen</span>{% else %}<span class="badge warn">fehlt</span>{% endif %}</li>
-    {% endfor %}
+    <li><div class="main"><div class="title">MeTube</div><div class="meta mono">Downloads/{{ folders.inbox.path }}</div></div>
+      {% if folders.inbox.writable %}<span class="badge ok">ok</span>{% elif folders.inbox.exists %}<span class="badge warn">nur lesen</span>{% else %}<span class="badge warn">fehlt</span>{% endif %}</li>
   </ul>
-  <p class="hint">Fehlende Ordner für Musik und Hörbücher werden beim ersten Einsortieren angelegt.</p>
 </div>
 
 {% if box.ignored %}

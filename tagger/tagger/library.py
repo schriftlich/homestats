@@ -2,8 +2,8 @@
 
 Ordner (im Container):
   /downloads/metube      Eingang (MeTube)
-  /downloads/music       Navidrome
-  /downloads/audiobooks  Audiobookshelf
+  /downloads/music       Navidrome (Standard, in den Einstellungen änderbar)
+  /downloads/audiobooks  Audiobookshelf (Standard, in den Einstellungen änderbar)
   /data                  Einstellungen, Gedächtnis, Verlauf, Sicherungen für "Rückgängig"
 """
 from __future__ import annotations
@@ -51,9 +51,15 @@ def inbox() -> Path:
 
 # --- Einstellungen & Gedächtnis -------------------------------------------------
 
+DEFAULT_MUSIC_DIR = "music"
+DEFAULT_AUDIOBOOKS_DIR = "audiobooks"
+
+
 @dataclass
 class Settings:
-    move: bool = True              # in music/ bzw. audiobooks/ einsortieren
+    move: bool = True              # in den Musik- bzw. Hörbuchordner einsortieren
+    music_dir: str = DEFAULT_MUSIC_DIR           # relativ zu Downloads (Navidrome)
+    audiobooks_dir: str = DEFAULT_AUDIOBOOKS_DIR # relativ zu Downloads (Audiobookshelf)
     square_cover: bool = True      # YouTube-Vorschaubild quadratisch zuschneiden
     strip_description: bool = True # Videobeschreibung (Links, Lyrics) entfernen
     auto: bool = False             # sicher erkannte Gruppen automatisch übernehmen
@@ -81,7 +87,38 @@ def load_settings() -> Settings:
         if hasattr(s, k):
             setattr(s, k, v)
     s.auto_minutes = max(5, int(s.auto_minutes or 15))
+    for attr, default in (("music_dir", DEFAULT_MUSIC_DIR), ("audiobooks_dir", DEFAULT_AUDIOBOOKS_DIR)):
+        try:
+            setattr(s, attr, clean_folder(getattr(s, attr)))
+        except ValueError:
+            setattr(s, attr, default)   # kaputte settings.json nie zum Absturz führen lassen
     return s
+
+
+def clean_folder(value) -> str:
+    """Zielordner prüfen und normalisieren: relativ zu Downloads, kein „..“, nicht im/über dem Eingang."""
+    raw = str(value or "").strip().replace("\\", "/")
+    for prefix in ("Downloads/", "downloads/", "/downloads/", "/"):
+        if raw.startswith(prefix):
+            raw = raw[len(prefix):]
+    parts = [p.strip() for p in raw.split("/") if p.strip() not in ("", ".")]
+    if not parts:
+        raise ValueError("Bitte einen Unterordner von Downloads angeben, z. B. „music“.")
+    if any(p == ".." for p in parts):
+        raise ValueError("„..“ ist nicht erlaubt – der Ordner muss innerhalb von Downloads liegen.")
+    if any(p.startswith(".") for p in parts):
+        raise ValueError("Versteckte Ordner (mit Punkt am Anfang) sind nicht erlaubt.")
+    rel = "/".join(parts)
+    box = inbox().relative_to(downloads()).as_posix() if inbox().is_relative_to(downloads()) else None
+    if box and (rel == box or rel.startswith(box + "/")):
+        raise ValueError(f"Der Zielordner darf nicht im Eingang ({box}) liegen.")
+    if box and box.startswith(rel + "/"):
+        raise ValueError(f"Der Zielordner darf den Eingang ({box}) nicht enthalten.")
+    return rel
+
+
+def target_root(kind: str, settings: Settings) -> Path:
+    return downloads() / (settings.audiobooks_dir if kind == HOERBUCH else settings.music_dir)
 
 
 def save_settings(s: Settings) -> None:
@@ -318,21 +355,24 @@ def write_tags(path: Path, plan: Plan, item: Item, total: int, settings: Setting
     tags.save(path, v2_version=3)
 
 
-def target_for(plan: Plan, item: Item, info: FileInfo) -> Path:
+def target_for(plan: Plan, item: Item, info: FileInfo, settings: Settings | None = None) -> Path:
     multi = len(plan.items) > 1
     if plan.move:
+        s = settings or load_settings()
+        root = s.audiobooks_dir if plan.kind == HOERBUCH else s.music_dir
         rel = target_relpath(plan.kind, plan.album, plan.albumartist, item.title, item.track,
-                             plan.narrator, plan.genre, multi=multi)
+                             plan.narrator, plan.genre, multi=multi, root=root)
         return downloads() / rel
     # bleibt im Eingang, bekommt nur einen sauberen Namen
     prefix = f"{item.track:02d} - " if item.track and multi and plan.kind == MUSIK else ""
     return info.path.with_name(prefix + safe_name(item.title) + ".mp3")
 
 
-def preview_targets(plan: Plan, files: dict[str, FileInfo]) -> dict[str, str]:
+def preview_targets(plan: Plan, files: dict[str, FileInfo], settings: Settings | None = None) -> dict[str, str]:
     out = {}
+    settings = settings or load_settings()
     for it in plan.items:
-        p = target_for(plan, it, files[it.track_id])
+        p = target_for(plan, it, files[it.track_id], settings)
         try:
             out[it.track_id] = p.relative_to(downloads()).as_posix()
         except ValueError:
@@ -360,7 +400,7 @@ def apply(plan: Plan, files: dict[str, FileInfo], settings: Settings, auto: bool
                 errors.append(f"Datei nicht mehr vorhanden ({item.title})")
                 continue
             src = info.path
-            dst = target_for(plan, item, info)
+            dst = target_for(plan, item, info, settings)
             # Erst prüfen, dann ändern: entweder alles klappt oder die Datei bleibt unverändert
             problem = _check_writable(src, dst)
             if problem:
@@ -576,9 +616,16 @@ def undo(entry_id: str) -> list[str]:
 
 
 def _remove_empty_dirs_lib(d: Path) -> None:
-    """Nach dem Zurückschieben leere Album-/Autorordner in music/ bzw. audiobooks/ entfernen."""
-    stop = {downloads().resolve(), (downloads() / "music").resolve(), (downloads() / "audiobooks").resolve(),
-            inbox().resolve()}
+    """Nach dem Zurückschieben leere Album-/Autorordner im Musik- bzw. Hörbuchordner entfernen.
+
+    Die Zielordner selbst bleiben stehen – auch die Standardordner und frühere Einstellungen,
+    falls der Ordner inzwischen geändert wurde."""
+    s = load_settings()
+    stop = {downloads().resolve(), inbox().resolve()}
+    for rel in {s.music_dir, s.audiobooks_dir, DEFAULT_MUSIC_DIR, DEFAULT_AUDIOBOOKS_DIR}:
+        p = downloads() / rel
+        stop.add(p.resolve())
+        stop.update(q.resolve() for q in p.parents if downloads() in q.parents)
     d = d.resolve()
     while d not in stop and downloads().resolve() in d.parents:
         try:

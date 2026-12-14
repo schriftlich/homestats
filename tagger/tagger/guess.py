@@ -488,15 +488,15 @@ def book_folder(album: str, narrator: str, genre: str) -> str:
 
 
 def target_relpath(kind: str, album: str, albumartist: str, title: str, track: int | None,
-                   narrator: str = "", genre: str = "", multi: bool = True) -> str:
-    """Pfad relativ zum Download-Ordner von Umbrel."""
+                   narrator: str = "", genre: str = "", multi: bool = True, root: str = "") -> str:
+    """Pfad relativ zum Download-Ordner von Umbrel. root = Zielordner aus den Einstellungen."""
     if kind == HOERBUCH:
         return "/".join([
-            "audiobooks", safe_name(albumartist or "Unbekannt"),
+            root or "audiobooks", safe_name(albumartist or "Unbekannt"),
             book_folder(album, narrator, genre), safe_name(title or album) + ".mp3",
         ])
     prefix = f"{track:02d} - " if track and multi else ""
     return "/".join([
-        "music", safe_name(albumartist or "Unbekannt"), safe_name(album or "Singles"),
+        root or "music", safe_name(albumartist or "Unbekannt"), safe_name(album or "Singles"),
         prefix + safe_name(title) + ".mp3",
     ])
