@@ -286,3 +286,66 @@ input[aria-invalid=true] { border-color: var(--bad); }
 .covergrid img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; background: var(--grid); }
 .covergrid span { font-size: .75rem; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .covergrid small { font-size: .68rem; color: var(--muted); }
+
+/* ---------- Navigation (Handy: unten, Desktop: Seitenleiste) ---------- */
+.nav { grid-template-columns: repeat(4, 1fr); box-shadow: 0 -1px 0 var(--border); border-top: 0;
+  backdrop-filter: saturate(1.4) blur(12px); background: color-mix(in srgb, var(--surface) 88%, transparent); }
+.nav-brand, .nav-theme { display: none !important; }
+.nav a { gap: 3px; padding: 7px 2px 9px; font-size: 11.5px; font-weight: 500; transition: color .15s; }
+.nav a .ico { position: relative; display: grid; place-items: center; width: 56px; height: 30px; border-radius: 999px; transition: background .15s; }
+.nav a.on { color: var(--text); font-weight: 650; }
+.nav a.on .ico { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.nav a:hover .ico { background: var(--surface-2); }
+.nav a.on:hover .ico { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.nav .count { position: absolute; top: -3px; right: 6px; min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: 999px; background: var(--bad); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center;
+  box-shadow: 0 0 0 2px var(--surface); }
+
+@media (min-width: 960px) {
+  body { padding-bottom: 0; padding-left: 232px; }
+  .top { display: none; }
+  main { max-width: 1180px; padding: 28px 32px 40px; }
+  .nav { top: 0; right: auto; width: 232px; display: flex; flex-direction: column; gap: 2px;
+    padding: 16px 12px; box-shadow: 1px 0 0 var(--border); background: var(--surface); backdrop-filter: none; }
+  .nav-brand { display: flex !important; flex-direction: row !important; align-items: center; gap: 10px; padding: 6px 10px 18px;
+    font-weight: 750; font-size: 1.05rem; color: var(--text) !important; text-decoration: none; }
+  .nav a:not(.nav-brand) { flex-direction: row; gap: 10px; padding: 4px; border-radius: 12px; font-size: .95rem; color: var(--text-2); }
+  .nav a .ico { width: 40px; height: 36px; }
+  .nav a.on:not(.nav-brand) { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
+  .nav a.on .ico { background: none; }
+  .nav a:not(.on):not(.nav-brand):hover { background: var(--surface-2); }
+  .nav a:hover .ico { background: none; }
+  .nav .count { box-shadow: 0 0 0 2px var(--surface); right: 0; }
+  .nav-theme { display: flex !important; align-items: center; gap: 10px; margin-top: auto; padding: 10px 14px;
+    border: 0; border-radius: 12px; background: none; color: var(--muted); font: inherit; font-size: .9rem; cursor: pointer; }
+  .nav-theme:hover { background: var(--surface-2); color: var(--text); }
+  .sticky-actions { bottom: 0; }
+  h1 { font-size: 1.6rem; }
+}
+
+/* ---------- Suche ---------- */
+.searchfield { position: relative; flex: 1; min-width: 0; display: flex; }
+.searchfield svg { position: absolute; left: 12px; top: 50%; width: 18px; height: 18px; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.searchfield input { flex: 1; padding-left: 38px; }
+
+/* ---------- Bibliothek: Raster ab Tablet ---------- */
+.groups a { border-radius: 10px; transition: background .12s; }
+.groups a:hover { background: var(--surface-2); }
+@media (min-width: 720px) {
+  .groups.albums { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 18px 14px; margin-top: 8px; }
+  .groups.albums li { border: 0; }
+  .groups.albums a { flex-direction: column; align-items: stretch; gap: 8px; padding: 8px; }
+  .groups.albums .cover { width: 100%; height: auto; aspect-ratio: 1; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .groups.albums .cover.nocover { font-size: .8rem; }
+  .groups.albums .title { font-size: .95rem; }
+}
+
+/* ---------- Bearbeiten: zwei Spalten am Desktop ---------- */
+@media (min-width: 1100px) {
+  .split { display: grid; grid-template-columns: minmax(340px, 400px) 1fr; gap: 18px; align-items: start; }
+  .split-side { position: sticky; top: 20px; max-height: calc(100vh - 110px); overflow: auto; }
+  .split .card { margin-bottom: 14px; }
+}
+.head .cover.big { box-shadow: 0 2px 10px rgba(0,0,0,.15); }
+@media (max-width: 600px) { .head h1 { font-size: 1.15rem; } .head .cover.big { width: 76px; height: 76px; } }
+.nav-brand img { width: 28px; height: 28px; flex: none; }

@@ -70,8 +70,14 @@ def redirect(path: str, **params) -> RedirectResponse:
 
 
 def render(request: Request, name: str, **ctx) -> HTMLResponse:
+    try:   # Zähler am „Eingang“ in der Navigation
+        box = ctx.get("box") or lib.load_inbox()
+        nav_open = len(box.groups)
+    except Exception:
+        nav_open = 0
     return templates.TemplateResponse(request, name, {"msg": request.query_params.get("msg"),
-                                                      "err": request.query_params.get("err"), **ctx})
+                                                      "err": request.query_params.get("err"),
+                                                      "nav_open": nav_open, **ctx})
 
 
 def find_group(box: lib.Inbox, gid: str) -> Group:

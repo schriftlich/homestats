@@ -162,7 +162,7 @@ def test_index_ueberlebt_neustart(client, t5):
         assert "Kantaten" in client.get("/bibliothek").text
     finally:
         library.MP3 = orig
-    assert reads == []   # alles aus dem gespeicherten Index
+    assert [r for r in reads if "external" in str(r)] == []   # Bibliothek komplett aus dem gespeicherten Index
 
 
 def _png(size):
@@ -233,3 +233,9 @@ def test_nummern_aus_dateiname_und_natuerliche_reihenfolge(client, env, tmp_path
     assert "Fehlende Nummern ergänzen" in page and "Alle neu nummerieren" in page
     page = client.get(f"/bibliothek/musik/{album_id(client, 'Mix')}").text
     assert re.search(r'name="track-[0-9a-f]+" value="1"', page) and re.search(r'name="track-[0-9a-f]+" value="3"', page)
+
+
+def test_albumseite_ohne_suche_ohne_trefferhinweis(client, t5):
+    use_t5(client)
+    page = client.get(f"/bibliothek/musik/{album_id(client, 'Kantaten')}").text
+    assert "Nichts gefunden" not in page and 'aria-current="page"' in page

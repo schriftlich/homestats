@@ -13,6 +13,8 @@
 {% for w in g.warnings %}<div class="msg warn">{{ w }}</div>{% endfor %}
 
 <form method="post" action="{{ post_url }}" id="f"{% if library %} enctype="multipart/form-data"{% endif %}>
+ <div class="split">
+ <div class="split-side">
   <div class="card">
     <div class="row">
       <h2 style="margin:0">{{ 'Hörbuch' if book else 'Album' }}</h2>
@@ -68,7 +70,7 @@
       <button class="btn" name="action" value="cover-search" type="submit" formnovalidate>Suchen</button>
     </div>
     {% if cover_errors %}<p class="hint error">{{ cover_errors|join(' ') }}</p>{% endif %}
-    {% if cover_results is not none %}
+    {% if cover_results is defined and cover_results is not none %}
       {% if cover_results %}
       <p class="hint">Antippen übernimmt das Cover (erst beim „Übernehmen“ wird es in die Dateien geschrieben).</p>
       <div class="covergrid">
@@ -92,7 +94,8 @@
     {% endif %}
   </div>
   {% endif %}
-
+ </div>
+ <div class="split-main">
   <div class="card">
     <div class="row" style="display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap">
       <h2 style="margin:0">{{ 'Dateien' if book else 'Titel' }}</h2>
@@ -103,7 +106,7 @@
       </span>
       {% endif %}
     </div>
-    <p class="hint" id="number-hint" style="margin-top:6px">Nummeriert die ausgewählten Titel in der angezeigten Reihenfolge.</p>
+    {% if g.tracks|length > 1 %}<p class="hint" id="number-hint" style="margin-top:6px">Nummeriert die ausgewählten Titel in der angezeigten Reihenfolge.</p>{% endif %}
     <ul class="tracks">
       {% for t in g.tracks %}
       {% set item = items_by_id.get(t.id) %}
@@ -130,6 +133,8 @@
       {% endfor %}
     </ul>
   </div>
+ </div>
+ </div>
 
   <div class="actions sticky-actions">
     <button class="btn" name="action" value="preview" type="submit">Vorschau aktualisieren</button>

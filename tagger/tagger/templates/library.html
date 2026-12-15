@@ -14,7 +14,8 @@
 <form class="search" method="get" action="/bibliothek">
   <input type="hidden" name="art" value="{{ art }}">
   {% if nur %}<input type="hidden" name="nur" value="{{ nur }}">{% endif %}
-  <input type="search" name="q" value="{{ q }}" placeholder="Interpret, Album, Titel …" aria-label="Suchen" autocomplete="off">
+  <span class="searchfield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+  <input type="search" name="q" value="{{ q }}" placeholder="Interpret, Album, Titel …" aria-label="Suchen" autocomplete="off"></span>
   <button class="btn" type="submit">Suchen</button>
 </form>
 <div class="chips">
@@ -30,7 +31,7 @@
   {% if not albums %}
   <p class="muted">{{ 'Nichts gefunden.' if q or nur else 'Hier liegen noch keine MP3s.' }}</p>
   {% else %}
-  <ul class="groups">
+  <ul class="groups albums">
     {% for a in albums %}
     <li><a href="/bibliothek/{{ art }}/{{ a.id }}">
       {% if a.cover_id %}<img class="cover" src="/bibliothek/cover/{{ a.cover_id }}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">{% else %}<div class="cover nocover">kein<br>Cover</div>{% endif %}

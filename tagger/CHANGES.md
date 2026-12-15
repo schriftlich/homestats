@@ -1,4 +1,6 @@
-- Coversuche in der Bibliothek: MusicBrainz (Cover Art Archive) und iTunes, Treffer antippen übernimmt das Cover
-- Titel durchnummerieren: „Fehlende Nummern ergänzen“ oder „Alle neu nummerieren“ in der angezeigten Reihenfolge
-- Nummern vorne im Dateinamen (z. B. „03 - Titel“) werden als Vorschlag übernommen
-- Natürliche Reihenfolge: „BWV 2“ steht vor „BWV 10“
+- Neue Navigation: am Desktop als Seitenleiste, am Handy mit deutlich markiertem aktivem Reiter
+- Zähler am „Eingang“ zeigt, wie viele Alben/Hörbücher auf dich warten
+- Bibliothek ab Tablet-Breite als Cover-Raster
+- Album bearbeiten am Desktop zweispaltig: links Album und Cover, rechts die Titel
+- Suchfeld mit Lupe, ruhigere Hover-Zustände, Hell/Dunkel in der Seitenleiste
+- Behoben: „Nichts gefunden“ erschien bei der Coversuche schon vor dem Suchen
