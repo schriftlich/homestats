@@ -416,8 +416,16 @@ async def album_post(request: Request, art: str, aid: str):
     err = None
 
     upload = form.get("cover")
+    cover_results, cover_errors = None, []
     try:
-        if action == "drop-cover":
+        if action == "cover-search":
+            cover_results, cover_errors = lib.search_covers(clean(form.get("cover_q")),
+                                                            clean(form.get("albumartist")), clean(form.get("album")))
+        elif action.startswith("web-cover:"):
+            data = lib.download_cover(action.split(":", 1)[1])
+            pending.parent.mkdir(parents=True, exist_ok=True)
+            pending.write_bytes(data)
+        elif action == "drop-cover":
             pending.unlink(missing_ok=True)
         elif action.startswith("folder-cover:"):
             img = lib.folder_images(a).get(action.split(":", 1)[1])
@@ -454,4 +462,5 @@ async def album_post(request: Request, art: str, aid: str):
             else:
                 return redirect("/bibliothek", art=art, q=plan.album, msg=text)
     return render_album(request, art, a, g, plan, settings, err=err,
-                        selected={i.track_id for i in plan.items})
+                        selected={i.track_id for i in plan.items}, cover_q=clean(form.get("cover_q")),
+                        cover_results=cover_results, cover_errors=cover_errors)

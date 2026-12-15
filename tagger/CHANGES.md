@@ -1,5 +1,4 @@
-- Neue Ansicht „Bibliothek“: Musik und Hörbücher durchsuchen, Filter für fehlende Cover, uneinheitliche Interpreten, fehlende Alben und Nummern
-- Alben in der Bibliothek ausbessern: Interpret, Album, Jahr, Genre, einzelne Titel und Nummern
-- Cover setzen: Bild hochladen oder ein Bild aus dem Albumordner (z. B. folder.jpg) übernehmen
-- Wahlweise nur Tags ändern oder Ordner und Dateien neu einsortieren; alles im Verlauf rückgängig zu machen
-- Externe Platten: Musik- und Hörbuchordner können jetzt z. B. „Extern/T5/Musik“ sein
+- Coversuche in der Bibliothek: MusicBrainz (Cover Art Archive) und iTunes, Treffer antippen übernimmt das Cover
+- Titel durchnummerieren: „Fehlende Nummern ergänzen“ oder „Alle neu nummerieren“ in der angezeigten Reihenfolge
+- Nummern vorne im Dateinamen (z. B. „03 - Titel“) werden als Vorschlag übernommen
+- Natürliche Reihenfolge: „BWV 2“ steht vor „BWV 10“

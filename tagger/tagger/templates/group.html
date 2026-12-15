@@ -62,7 +62,26 @@
     <p class="hint">Neues Cover ausgewählt – es wird beim Übernehmen in alle ausgewählten Dateien geschrieben.</p>
     <button class="btn small" name="action" value="drop-cover" type="submit" formnovalidate>Neues Cover verwerfen</button>
     {% endif %}
-    <label for="cover">Bild hochladen (JPEG/PNG, wird quadratisch zugeschnitten)</label>
+    <label for="cover_q">Online suchen (MusicBrainz und iTunes)</label>
+    <div class="search" style="margin-bottom:0">
+      <input id="cover_q" name="cover_q" value="{{ cover_q or '' }}" placeholder="leer = Interpret und Album von oben" autocomplete="off">
+      <button class="btn" name="action" value="cover-search" type="submit" formnovalidate>Suchen</button>
+    </div>
+    {% if cover_errors %}<p class="hint error">{{ cover_errors|join(' ') }}</p>{% endif %}
+    {% if cover_results is not none %}
+      {% if cover_results %}
+      <p class="hint">Antippen übernimmt das Cover (erst beim „Übernehmen“ wird es in die Dateien geschrieben).</p>
+      <div class="covergrid">
+        {% for c in cover_results %}
+        <button type="submit" name="action" value="web-cover:{{ c.url }}" formnovalidate title="{{ c.label }}">
+          <img src="{{ c.thumb }}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.closest('button').remove()">
+          <span>{{ c.label }}</span><small>{{ c.source }}</small>
+        </button>
+        {% endfor %}
+      </div>
+      {% elif not cover_errors %}<p class="hint">Nichts gefunden – probier es mit weniger Wörtern.</p>{% endif %}
+    {% endif %}
+    <label for="cover" style="margin-top:14px">Oder Bild hochladen (JPEG/PNG, wird quadratisch zugeschnitten)</label>
     <input id="cover" name="cover" type="file" accept="image/jpeg,image/png,image/webp">
     <button class="btn small" name="action" value="preview" type="submit" style="margin-top:8px" formnovalidate>Cover anzeigen</button>
     {% if folder_images %}
@@ -75,7 +94,16 @@
   {% endif %}
 
   <div class="card">
-    <h2>{{ 'Dateien' if book else 'Titel' }}</h2>
+    <div class="row" style="display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap">
+      <h2 style="margin:0">{{ 'Dateien' if book else 'Titel' }}</h2>
+      {% if g.tracks|length > 1 %}
+      <span style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn small" type="button" data-number="missing">Fehlende Nummern ergänzen</button>
+        <button class="btn small" type="button" data-number="all">Alle neu nummerieren</button>
+      </span>
+      {% endif %}
+    </div>
+    <p class="hint" id="number-hint" style="margin-top:6px">Nummeriert die ausgewählten Titel in der angezeigten Reihenfolge.</p>
     <ul class="tracks">
       {% for t in g.tracks %}
       {% set item = items_by_id.get(t.id) %}
@@ -115,6 +143,26 @@
   {% endif %}
 </form>
 <script>
+  document.querySelectorAll('[data-number]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var onlyMissing = btn.dataset.number === 'missing';
+      var rows = Array.prototype.filter.call(document.querySelectorAll('.tracks > li'), function (li) {
+        var cb = li.querySelector('input[type=checkbox]');
+        return !cb || cb.checked;
+      });
+      var nrs = rows.map(function (li) { return li.querySelector('input.nr'); }).filter(Boolean);
+      var used = {}, n = 0, changed = 0;
+      if (onlyMissing) nrs.forEach(function (i) { if (/^\d+$/.test(i.value.trim())) used[+i.value.trim()] = true; });
+      nrs.forEach(function (i) {
+        if (onlyMissing && i.value.trim()) return;
+        do { n++; } while (onlyMissing && used[n]);
+        if (i.value !== String(n)) { i.value = n; changed++; }
+      });
+      document.getElementById('number-hint').textContent = changed
+        ? changed + ' Nummer(n) gesetzt – mit „Vorschau aktualisieren“ prüfen oder direkt übernehmen.'
+        : 'Alle ausgewählten Titel haben schon eine Nummer.';
+    });
+  });
   var all = document.getElementById('artist-all');
   if (all) all.addEventListener('click', function () {
     // Einzel-Interpreten leeren = alle Titel bekommen den Albuminterpreten

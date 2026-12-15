@@ -13,6 +13,7 @@ import io
 import json
 import logging
 import os
+import re
 import shutil
 import threading
 import time
@@ -364,6 +365,17 @@ class LibAlbum:
         return all(w in hay for w in words)
 
 
+def natural_key(s: str) -> list:
+    """„BWV 2“ vor „BWV 10“: Zahlen im Namen als Zahlen sortieren."""
+    return [int(p) if p.isdigit() else p.casefold() for p in re.split(r"(\d+)", s)]
+
+
+def _leading_no(stem: str) -> int | None:
+    """Nummer vorne im Dateinamen, z. B. „03 - Titel“, „03. Titel“, „03_Titel“."""
+    m = re.match(r"\s*(\d{1,3})(?:\s*[-._)]\s*|\s+)\D", stem)
+    return int(m.group(1)) if m and int(m.group(1)) > 0 else None
+
+
 def _most_common(values: list[str]) -> str:
     vals = [v for v in values if v]
     return max(set(vals), key=vals.count) if vals else ""
@@ -381,7 +393,7 @@ def library_albums(kind: str, settings: Settings | None = None) -> list[LibAlbum
         by_dir.setdefault(f.track.folder, []).append(f)
     out = []
     for folder, fs in by_dir.items():
-        fs.sort(key=lambda f: (f.track.trackno or 10_000, f.track.relpath))
+        fs.sort(key=lambda f: (f.track.trackno or _leading_no(f.track.stem) or 10_000, natural_key(f.track.relpath)))
         ts = [f.track for f in fs]
         album = _most_common([t.album for t in ts])
         artist = _most_common([t.albumartist for t in ts]) or _most_common([t.artist for t in ts])
@@ -416,7 +428,7 @@ def group_from_album(a: LibAlbum) -> Group:
     narrator = _most_common([t.composer for t in tracks]) if a.kind == HOERBUCH else ""
     proposals = {t.id: Proposal(title=t.title or t.stem,
                                 artist="" if not t.artist or t.artist == a.artist else t.artist,
-                                track=t.trackno, sure=True)
+                                track=t.trackno or _leading_no(t.stem), sure=True)
                  for t in tracks}
     # ohne Album-Tag: Ordnername als Vorschlag
     return Group(id=a.id, folder=a.folder, kind=a.kind, album=a.album or a.name, albumartist=a.artist,
@@ -460,6 +472,82 @@ def folder_images(a: LibAlbum) -> dict[str, Path]:
                 if p.is_file() and p.suffix.lower() in IMAGE_EXT and not p.name.startswith(".")}
     except OSError:
         return {}
+
+
+# --- Coversuche (MusicBrainz/Cover Art Archive und iTunes) ---
+
+COVER_HOSTS = ("coverartarchive.org", "archive.org", "mzstatic.com")
+USER_AGENT = "homestats-mp3-tagger/1.0 (https://github.com/schriftlich/homestats)"
+
+
+def _http_get(url: str, timeout: float = 10, limit: int = 15_000_000) -> tuple[bytes, str]:
+    import urllib.request
+
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read(limit + 1)[:limit + 1], r.geturl()
+
+
+def _allowed_cover_url(url: str) -> bool:
+    from urllib.parse import urlparse
+
+    u = urlparse(url)
+    host = (u.hostname or "").lower()
+    return u.scheme == "https" and any(host == h or host.endswith("." + h) for h in COVER_HOSTS)
+
+
+def search_covers(query: str, artist: str = "", album: str = "") -> tuple[list[dict], list[str]]:
+    """Cover-Kandidaten: [{thumb, url, label, source}] und Fehlermeldungen je Quelle."""
+    from urllib.parse import quote, urlencode
+
+    results, errors = [], []
+    q = " ".join((query or f"{artist} {album}").split())
+    if not q:
+        return [], ["Bitte Interpret oder Album eingeben."]
+    # MusicBrainz: Release-Gruppen (Alben), Cover über das Cover Art Archive
+    try:
+        if album and not query:
+            mbq = f'releasegroup:"{album}"' + (f' AND artist:"{artist}"' if artist else "")
+        else:
+            mbq = q
+        raw, _ = _http_get("https://musicbrainz.org/ws/2/release-group/?" +
+                           urlencode({"query": mbq, "fmt": "json", "limit": 8}))
+        for rg in json.loads(raw).get("release-groups", [])[:8]:
+            who = "".join(c.get("name", "") + c.get("joinphrase", "") for c in rg.get("artist-credit", []))
+            year = (rg.get("first-release-date") or "")[:4]
+            base = f"https://coverartarchive.org/release-group/{rg['id']}"
+            results.append({"thumb": base + "/front-250", "url": base + "/front-1200", "source": "MusicBrainz",
+                            "label": " · ".join(x for x in (rg.get("title", ""), who, year) if x)})
+    except Exception as e:  # Netz weg, Dienst langsam …
+        errors.append(f"MusicBrainz nicht erreichbar ({type(e).__name__}).")
+    # iTunes: gute Abdeckung bei aktueller Musik, Cover bis 1000 px
+    try:
+        raw, _ = _http_get("https://itunes.apple.com/search?" + urlencode(
+            {"term": q, "entity": "album", "limit": 8, "country": "DE"}))
+        for it in json.loads(raw).get("results", [])[:8]:
+            art = it.get("artworkUrl100")
+            if not art:
+                continue
+            results.append({"thumb": art.replace("100x100bb", "250x250bb"),
+                            "url": art.replace("100x100bb", "1000x1000bb"), "source": "iTunes",
+                            "label": " · ".join(x for x in (it.get("collectionName", ""), it.get("artistName", ""),
+                                                            (it.get("releaseDate") or "")[:4]) if x)})
+    except Exception as e:
+        errors.append(f"iTunes nicht erreichbar ({type(e).__name__}).")
+    return results, errors
+
+
+def download_cover(url: str) -> bytes:
+    """Cover aus der Suche laden – nur von den bekannten Cover-Diensten (keine beliebigen Adressen)."""
+    if not _allowed_cover_url(url):
+        raise ApplyError("Dieses Cover kommt nicht aus der Coversuche.")
+    try:
+        data, final = _http_get(url, timeout=20)
+    except Exception as e:
+        raise ApplyError(f"Cover konnte nicht geladen werden ({type(e).__name__}) – evtl. gibt es dafür keins.")
+    if not _allowed_cover_url(final):
+        raise ApplyError("Das Cover wurde auf eine unbekannte Adresse umgeleitet.")
+    return cover_from_upload(data)
 
 
 def pending_cover_path(album_id: str) -> Path:

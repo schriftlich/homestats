@@ -169,3 +169,67 @@ def _png(size):
     buf = io.BytesIO()
     Image.new("RGB", size, "blue").save(buf, "PNG")
     return buf.getvalue()
+
+
+def _fake_net(monkeypatch, fail=()):
+    import json as _json
+    from tagger import library
+    calls = []
+
+    def fake(url, timeout=10, limit=0):
+        calls.append(url)
+        if any(f in url for f in fail):
+            raise TimeoutError()
+        if "musicbrainz.org" in url:
+            return _json.dumps({"release-groups": [{"id": "rg1", "title": "Kantaten", "first-release-date": "1999-01-01",
+                                                    "artist-credit": [{"name": "Johann Sebastian Bach"}]}]}).encode(), url
+        if "itunes.apple.com" in url:
+            return _json.dumps({"results": [{"collectionName": "Bach: Kantaten", "artistName": "Ton Koopman",
+                                             "artworkUrl100": "https://is1-ssl.mzstatic.com/a/100x100bb.jpg"}]}).encode(), url
+        if "coverartarchive.org" in url:
+            return _jpeg((1200, 1200), "green"), "https://ia800.us.archive.org/x/front.jpg"
+        if "mzstatic.com" in url:
+            return _jpeg((1000, 1000), "yellow"), url
+        raise AssertionError(url)
+
+    monkeypatch.setattr(library, "_http_get", fake)
+    return calls
+
+
+def test_coversuche_und_uebernehmen(client, t5, monkeypatch):
+    calls = _fake_net(monkeypatch)
+    use_t5(client)
+    aid = album_id(client, "Kantaten")
+    data = {"albumartist": "Johann Sebastian Bach", "album": "Kantaten", "action": "cover-search", "cover_q": ""}
+    r = client.post(f"/bibliothek/musik/{aid}", data=data)
+    assert "front-250" in r.text and "1000x1000bb" in r.text and "Ton Koopman" in r.text
+    assert any('releasegroup%3A%22Kantaten%22' in c for c in calls)
+    r = client.post(f"/bibliothek/musik/{aid}",
+                    data={**data, "action": "web-cover:https://coverartarchive.org/release-group/rg1/front-1200"})
+    assert "Neues Cover ausgewählt" in r.text
+    from tagger import library
+    assert Image.open(library.pending_cover_path(aid)).size == (1000, 1000)   # auf 1000 px verkleinert
+
+
+def test_coversuche_fremde_adresse_und_ausfall(client, t5, monkeypatch):
+    _fake_net(monkeypatch, fail=("musicbrainz",))
+    use_t5(client)
+    aid = album_id(client, "Kantaten")
+    r = client.post(f"/bibliothek/musik/{aid}", data={"album": "Kantaten", "action": "web-cover:https://evil.example/x.jpg"})
+    assert "nicht aus der Coversuche" in r.text
+    r = client.post(f"/bibliothek/musik/{aid}", data={"album": "Kantaten", "action": "cover-search"})
+    assert "MusicBrainz nicht erreichbar" in r.text and "Ton Koopman" in r.text   # iTunes geht trotzdem
+
+
+def test_nummern_aus_dateiname_und_natuerliche_reihenfolge(client, env, tmp_path):
+    root = tmp_path / "external" / "T5" / "Musik" / "Bach" / "Edition"
+    for i in (10, 2, 1):
+        make_mp3(root / f"BWV {i}.mp3", f"BWV {i}", "Bach")
+    make_mp3(root.parent / "Mix" / "03 - Drei.mp3", "Drei", "X")
+    make_mp3(root.parent / "Mix" / "1. Eins.mp3", "Eins", "X")
+    use_t5(client)
+    page = client.get(f"/bibliothek/musik/{album_id(client, 'Edition')}").text
+    assert page.index('value="BWV 1"') < page.index('value="BWV 2"') < page.index('value="BWV 10"')
+    assert "Fehlende Nummern ergänzen" in page and "Alle neu nummerieren" in page
+    page = client.get(f"/bibliothek/musik/{album_id(client, 'Mix')}").text
+    assert re.search(r'name="track-[0-9a-f]+" value="1"', page) and re.search(r'name="track-[0-9a-f]+" value="3"', page)
