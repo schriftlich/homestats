@@ -2,7 +2,7 @@ manifestVersion: 1
 id: homestats-tagger
 category: media
 name: MP3-Tagger
-version: "0.3.0"
+version: "0.4.0"
 tagline: MeTube-Downloads sauber taggen und in Navidrome oder Audiobookshelf einsortieren
 icon: https://raw.githubusercontent.com/schriftlich/homestats/main/homestats-tagger/icon.svg
 description: >-
@@ -23,19 +23,16 @@ description: >-
 
   - Verlauf mit „Rückgängig“
 releaseNotes: >-
-  - Neue Ansicht „Bibliothek“: Musik und Hörbücher durchsuchen, Filter für fehlende Cover, uneinheitliche Interpreten, fehlende Alben und Nummern
+  - Coversuche in der Bibliothek: MusicBrainz (Cover Art Archive) und iTunes, Treffer antippen übernimmt das Cover
 
 
-  - Alben in der Bibliothek ausbessern: Interpret, Album, Jahr, Genre, einzelne Titel und Nummern
+  - Titel durchnummerieren: „Fehlende Nummern ergänzen“ oder „Alle neu nummerieren“ in der angezeigten Reihenfolge
 
 
-  - Cover setzen: Bild hochladen oder ein Bild aus dem Albumordner (z. B. folder.jpg) übernehmen
+  - Nummern vorne im Dateinamen (z. B. „03 - Titel“) werden als Vorschlag übernommen
 
 
-  - Wahlweise nur Tags ändern oder Ordner und Dateien neu einsortieren; alles im Verlauf rückgängig zu machen
-
-
-  - Externe Platten: Musik- und Hörbuchordner können jetzt z. B. „Extern/T5/Musik“ sein
+  - Natürliche Reihenfolge: „BWV 2“ steht vor „BWV 10“
 
 developer: schriftlich
 website: https://github.com/schriftlich/homestats
