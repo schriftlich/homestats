@@ -1,6 +1,2 @@
-- Neue Navigation: am Desktop als Seitenleiste, am Handy mit deutlich markiertem aktivem Reiter
-- Zähler am „Eingang“ zeigt, wie viele Alben/Hörbücher auf dich warten
-- Bibliothek ab Tablet-Breite als Cover-Raster
-- Album bearbeiten am Desktop zweispaltig: links Album und Cover, rechts die Titel
-- Suchfeld mit Lupe, ruhigere Hover-Zustände, Hell/Dunkel in der Seitenleiste
-- Behoben: „Nichts gefunden“ erschien bei der Coversuche schon vor dem Suchen
+- Coversuche jetzt auch im Eingang: MusicBrainz und iTunes, Bild hochladen oder Bild aus dem Ordner übernehmen
+- Ohne neues Cover bleibt wie bisher das YouTube-Vorschaubild

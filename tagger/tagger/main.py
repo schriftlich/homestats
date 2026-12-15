@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -147,9 +148,25 @@ def group_page(request: Request, gid: str):
                   targets=lib.preview_targets(plan, box.files, settings), selected={t.id for t in g.tracks})
 
 
+def inbox_cover_key(g: Group) -> str:
+    return "eingang-" + g.id
+
+
 def inbox_ctx(g: Group, settings: lib.Settings) -> dict:
     return {"library": False, "post_url": f"/gruppe/{g.id}", "back_url": "/", "back_label": "Eingang",
-            "cover_url": f"/cover/{g.tracks[0].id}?sq={1 if settings.square_cover else 0}"}
+            "folder_images": inbox_folder_images(g),
+            **cover_ctx(inbox_cover_key(g), f"/cover/{g.tracks[0].id}?sq={1 if settings.square_cover else 0}")}
+
+
+def inbox_folder_images(g: Group) -> dict:
+    if not g.folder:
+        return {}
+    d = lib.inbox() / g.folder
+    try:
+        return {p.name: p for p in sorted(d.iterdir())
+                if p.is_file() and p.suffix.lower() in lib.IMAGE_EXT and not p.name.startswith(".")}
+    except OSError:
+        return {}
 
 
 @app.post("/gruppe/{gid}", response_class=HTMLResponse)
@@ -167,8 +184,12 @@ async def group_post(request: Request, gid: str):
         lib.set_kind(g.id, MUSIK if action == "as-musik" else HOERBUCH)
         return redirect(f"/gruppe/{gid}")
 
+    pending = lib.pending_cover_path(inbox_cover_key(g))
+    err, cover_results, cover_errors = await cover_actions(form, action, pending, inbox_folder_images(g))
     plan = plan_from_form(g, form, settings)
-    if action == "apply":
+    if pending.is_file():
+        plan.cover = pending.read_bytes()
+    if action == "apply" and not err:
         try:
             entry = lib.apply(plan, box.files, settings)
         except lib.ApplyError as e:
@@ -176,6 +197,8 @@ async def group_post(request: Request, gid: str):
         else:
             lib.remember(g, plan)
             n = len(entry["items"])
+            if n:
+                pending.unlink(missing_ok=True)
             text = f"{n} Datei(en) übernommen: {entry['label']}"
             if entry["errors"] and not n:
                 err = "Nichts übernommen, die Dateien sind unverändert. " + "; ".join(entry["errors"])
@@ -183,10 +206,9 @@ async def group_post(request: Request, gid: str):
                 return redirect("/verlauf", err=text + " – Probleme: " + "; ".join(entry["errors"]))
             else:
                 return redirect("/", msg=text)
-    else:
-        err = None
     return render(request, "group.html", g=g, plan=plan, box=box, settings=settings,
                   items_by_id={i.track_id: i for i in plan.items}, err=err, **inbox_ctx(g, settings),
+                  cover_q=clean(form.get("cover_q")), cover_results=cover_results, cover_errors=cover_errors,
                   targets=lib.preview_targets(plan, box.files, settings), selected={i.track_id for i in plan.items})
 
 
@@ -328,6 +350,48 @@ def forget():
     return redirect("/einstellungen", msg="Gelernte Zuordnungen gelöscht.")
 
 
+# --- Cover setzen (Eingang und Bibliothek) ----------------------------------------
+
+async def cover_actions(form, action: str, pending: Path, folder_imgs: dict) -> tuple[str | None, list | None, list]:
+    """Coversuche, Treffer übernehmen, Upload, Bild aus dem Ordner, verwerfen.
+
+    Das neue Cover wird als JPEG in `pending` vorgemerkt und erst beim Übernehmen geschrieben.
+    Rückgabe: (Fehler, Suchtreffer oder None, Fehler je Suchdienst)."""
+    results, errors = None, []
+
+    def keep(data: bytes) -> None:
+        pending.parent.mkdir(parents=True, exist_ok=True)
+        pending.write_bytes(data)
+
+    try:
+        upload = form.get("cover")
+        if action == "cover-search":
+            results, errors = lib.search_covers(clean(form.get("cover_q")),
+                                                clean(form.get("albumartist")), clean(form.get("album")))
+        elif action.startswith("web-cover:"):
+            keep(lib.download_cover(action.split(":", 1)[1]))
+        elif action == "drop-cover":
+            pending.unlink(missing_ok=True)
+        elif action.startswith("folder-cover:"):
+            img = folder_imgs.get(action.split(":", 1)[1])
+            if img:
+                keep(lib.cover_from_upload(img.read_bytes()))
+        elif upload is not None and getattr(upload, "filename", ""):
+            data = await upload.read()
+            if data:
+                keep(lib.cover_from_upload(data))
+    except lib.ApplyError as e:
+        return str(e), results, errors
+    return None, results, errors
+
+
+def cover_ctx(key: str, fallback: str) -> dict:
+    p = lib.pending_cover_path(key)
+    if p.is_file():
+        return {"pending_cover": True, "cover_url": f"/bibliothek/neues-cover/{key}?t={int(p.stat().st_mtime)}"}
+    return {"pending_cover": False, "cover_url": fallback}
+
+
 # --- Bibliothek ------------------------------------------------------------------
 
 KINDS = {"musik": MUSIK, "hoerbuch": HOERBUCH}
@@ -370,6 +434,8 @@ def library_cover(tid: str):
 
 @app.get("/bibliothek/neues-cover/{aid}")
 def pending_cover(aid: str):
+    if not re.fullmatch(r"[\w-]{1,80}", aid):
+        return Response(status_code=404)
     p = lib.pending_cover_path(aid)
     if not p.is_file():
         return Response(status_code=404)
@@ -384,12 +450,9 @@ def album_or_404(kind: str, aid: str) -> lib.LibAlbum:
 
 
 def library_ctx(art: str, a: lib.LibAlbum) -> dict:
-    pending = lib.pending_cover_path(a.id).is_file()
-    cover = (f"/bibliothek/neues-cover/{a.id}?t={int(lib.pending_cover_path(a.id).stat().st_mtime)}" if pending
-             else f"/bibliothek/cover/{a.cover_id}" if a.cover_id else "")
     return {"library": True, "post_url": f"/bibliothek/{art}/{a.id}", "back_url": f"/bibliothek?art={art}",
-            "back_label": "Bibliothek", "cover_url": cover, "pending_cover": pending,
-            "folder_images": lib.folder_images(a)}
+            "back_label": "Bibliothek", "folder_images": lib.folder_images(a),
+            **cover_ctx(a.id, f"/bibliothek/cover/{a.cover_id}" if a.cover_id else "")}
 
 
 def render_album(request: Request, art: str, a: lib.LibAlbum, g: Group, plan: lib.Plan, settings, **extra):
@@ -421,30 +484,7 @@ async def album_post(request: Request, art: str, aid: str):
     pending = lib.pending_cover_path(a.id)
     err = None
 
-    upload = form.get("cover")
-    cover_results, cover_errors = None, []
-    try:
-        if action == "cover-search":
-            cover_results, cover_errors = lib.search_covers(clean(form.get("cover_q")),
-                                                            clean(form.get("albumartist")), clean(form.get("album")))
-        elif action.startswith("web-cover:"):
-            data = lib.download_cover(action.split(":", 1)[1])
-            pending.parent.mkdir(parents=True, exist_ok=True)
-            pending.write_bytes(data)
-        elif action == "drop-cover":
-            pending.unlink(missing_ok=True)
-        elif action.startswith("folder-cover:"):
-            img = lib.folder_images(a).get(action.split(":", 1)[1])
-            if img:
-                pending.parent.mkdir(parents=True, exist_ok=True)
-                pending.write_bytes(lib.cover_from_upload(img.read_bytes()))
-        elif upload is not None and getattr(upload, "filename", ""):
-            data = await upload.read()
-            if data:
-                pending.parent.mkdir(parents=True, exist_ok=True)
-                pending.write_bytes(lib.cover_from_upload(data))
-    except lib.ApplyError as e:
-        err = str(e)
+    err, cover_results, cover_errors = await cover_actions(form, action, pending, lib.folder_images(a))
 
     plan = plan_from_form(g, form, settings, library=True)
     plan.kind = kind   # die Bibliothek wechselt nicht zwischen Musik und Hörbuch

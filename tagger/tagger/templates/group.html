@@ -12,7 +12,7 @@
 </div>
 {% for w in g.warnings %}<div class="msg warn">{{ w }}</div>{% endfor %}
 
-<form method="post" action="{{ post_url }}" id="f"{% if library %} enctype="multipart/form-data"{% endif %}>
+<form method="post" action="{{ post_url }}" id="f" enctype="multipart/form-data">
  <div class="split">
  <div class="split-side">
   <div class="card">
@@ -57,9 +57,9 @@
     {% if library %}<p class="hint">„Neu einsortieren“ benennt Ordner und Dateien passend zu den Tags um ({{ 'Autor/Buch' if book else 'Interpret/Album/Nr - Titel' }}).</p>{% endif %}
   </div>
 
-  {% if library %}
   <div class="card">
     <h2>Cover</h2>
+    {% if not library and not pending_cover %}<p class="hint" style="margin-top:0">Ohne neues Cover bleibt das YouTube-Vorschaubild{% if settings.square_cover %} (quadratisch zugeschnitten){% endif %}.</p>{% endif %}
     {% if pending_cover %}
     <p class="hint">Neues Cover ausgewählt – es wird beim Übernehmen in alle ausgewählten Dateien geschrieben.</p>
     <button class="btn small" name="action" value="drop-cover" type="submit" formnovalidate>Neues Cover verwerfen</button>
@@ -93,7 +93,6 @@
     </div>
     {% endif %}
   </div>
-  {% endif %}
  </div>
  <div class="split-main">
   <div class="card">

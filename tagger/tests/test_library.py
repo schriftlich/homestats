@@ -239,3 +239,39 @@ def test_albumseite_ohne_suche_ohne_trefferhinweis(client, t5):
     use_t5(client)
     page = client.get(f"/bibliothek/musik/{album_id(client, 'Kantaten')}").text
     assert "Nichts gefunden" not in page and 'aria-current="page"' in page
+
+
+def test_coversuche_im_eingang(client, env, monkeypatch):
+    _fake_net(monkeypatch)
+    from test_app import gid_for
+    from tagger import library
+    gid = gid_for(client, "GOOD NEWS")
+    page = client.get(f"/gruppe/{gid}").text
+    assert "YouTube-Vorschaubild" in page and "Online suchen" in page and "Nichts gefunden" not in page
+    form = {"albumartist": "Rend Collective", "album": "Good News", "target": "move"}
+    for i in re.findall(r'name="on-([0-9a-f]{12})"', page):
+        form |= {f"on-{i}": "1", f"title-{i}": re.search(rf'name="title-{i}" value="([^"]*)"', page).group(1),
+                 f"artist-{i}": "", f"track-{i}": ""}
+    r = client.post(f"/gruppe/{gid}", data={**form, "action": "cover-search"})
+    assert "1000x1000bb" in r.text
+    r = client.post(f"/gruppe/{gid}", data={**form, "action": "web-cover:https://is1-ssl.mzstatic.com/a/1000x1000bb.jpg"})
+    assert "Neues Cover ausgewählt" in r.text and f"/bibliothek/neues-cover/eingang-{gid}" in r.text
+    r = client.post(f"/gruppe/{gid}", data={**form, "action": "apply"})
+    assert "3 Datei(en) übernommen" in r.text, r.text
+    files = list((env / "music" / "Rend Collective" / "Good News").glob("*.mp3"))
+    assert len(files) == 3
+    for f in files:
+        pic = Image.open(io.BytesIO(ID3(f).getall("APIC")[0].data))
+        assert pic.getpixel((10, 10))[0] > 200 and pic.getpixel((10, 10))[2] < 80   # gelb = neues Cover
+    assert not library.pending_cover_path(f"eingang-{gid}").exists()
+
+
+def test_cover_upload_im_eingang(client, env):
+    from test_app import gid_for
+    gid = gid_for(client, "Herr der Ringe")
+    r = client.post(f"/gruppe/{gid}", data={"album": "Herr der Ringe", "action": "preview"},
+                    files={"cover": ("c.png", _png((500, 400)), "image/png")})
+    assert "Neues Cover ausgewählt" in r.text
+    r = client.post(f"/gruppe/{gid}", data={"album": "Herr der Ringe", "action": "drop-cover"})
+    assert "Neues Cover ausgewählt" not in r.text
+    assert client.get("/bibliothek/neues-cover/..%2Fsettings").status_code == 404
