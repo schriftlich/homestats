@@ -9,7 +9,7 @@ services:
 
   web:
     # Wird von .github/workflows/release-tagger.yml beim Release auf Tag + Digest gesetzt.
-    image: ghcr.io/schriftlich/homestats-tagger:0.5.0@sha256:8cbcce3cc8eda5417145d40dc8f846639f12dc044d877d93722278a23d1be49d
+    image: ghcr.io/schriftlich/homestats-tagger:0.6.0@sha256:d04ab8d31173d85f925e93b1e8f071cf43b70b037c41ba1ae7575babdb6dd1c6
     init: true
     restart: on-failure
     stop_grace_period: 10s
