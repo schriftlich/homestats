@@ -141,6 +141,8 @@ Liest den MeTube-Ordner (`Downloads/metube`), schlägt saubere Tags vor und sort
 
 - **Musik** → `Downloads/music/<Interpret>/<Album>/<Nr - >Titel.mp3` (Navidrome)
 - **Hörbücher/Hörspiele** → `Downloads/audiobooks/<Autor>/<Buch {Sprecher}>/<Titel>.mp3` bzw. `<Buch (Hörspiel)>` (Audiobookshelf)
+- **Bibliothek**: bereits einsortierte Musik/Hörbücher durchsuchen und albenweise ausbessern (Tags, Cover, Nummern, optional neu einsortieren). Ein Ordner = ein Album.
+- Externe Platten sind unter `Extern/<Platte>/…` erreichbar (z. B. `Extern/T5/Musik`); die App bindet dafür `${UMBREL_ROOT}/external` ein.
 - Die Zielordner `music` und `audiobooks` lassen sich unter *Einstellungen → Zielordner* ändern (beliebiger Unterordner von Downloads, z. B. `Medien/Hörbücher`). Schon einsortierte Dateien bleiben liegen; Navidrome bzw. Audiobookshelf müssen den neuen Ordner als Bibliothek kennen.
 - Alternativ „Hier lassen“: nur Tags und Dateiname, die Datei bleibt im MeTube-Ordner.
 

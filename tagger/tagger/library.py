@@ -49,6 +49,22 @@ def inbox() -> Path:
     return downloads() / os.environ.get("TAGGER_INBOX", "metube")
 
 
+EXTERN = "Extern"   # so heißen externe Platten in Pfadangaben, z. B. "Extern/T5/Musik"
+
+
+def external() -> Path:
+    """Externe Platten des Umbrel (${UMBREL_ROOT}/external), z. B. /external/T5."""
+    return Path(os.environ.get("TAGGER_EXTERNAL", "/external"))
+
+
+def abs_path(rel: str) -> Path:
+    """Anzeigepfad -> echter Pfad: „Extern/T5/Musik/…“ liegt auf der Platte, alles andere in Downloads."""
+    parts = rel.split("/", 1)
+    if parts[0] == EXTERN:
+        return external() / parts[1] if len(parts) > 1 else external()
+    return downloads() / rel
+
+
 # --- Einstellungen & Gedächtnis -------------------------------------------------
 
 DEFAULT_MUSIC_DIR = "music"
@@ -102,13 +118,19 @@ def clean_folder(value) -> str:
         if raw.startswith(prefix):
             raw = raw[len(prefix):]
     parts = [p.strip() for p in raw.split("/") if p.strip() not in ("", ".")]
+    if parts and parts[0].casefold() in ("extern", "external"):
+        parts[0] = EXTERN
+        if len(parts) < 3:
+            raise ValueError("Bei externen Platten bitte Platte und Ordner angeben, z. B. „Extern/T5/Musik“.")
     if not parts:
-        raise ValueError("Bitte einen Unterordner von Downloads angeben, z. B. „music“.")
+        raise ValueError("Bitte einen Ordner angeben, z. B. „music“ oder „Extern/T5/Musik“.")
     if any(p == ".." for p in parts):
-        raise ValueError("„..“ ist nicht erlaubt – der Ordner muss innerhalb von Downloads liegen.")
+        raise ValueError("„..“ ist nicht erlaubt.")
     if any(p.startswith(".") for p in parts):
         raise ValueError("Versteckte Ordner (mit Punkt am Anfang) sind nicht erlaubt.")
     rel = "/".join(parts)
+    if parts[0] == EXTERN:
+        return rel
     box = inbox().relative_to(downloads()).as_posix() if inbox().is_relative_to(downloads()) else None
     if box and (rel == box or rel.startswith(box + "/")):
         raise ValueError(f"Der Zielordner darf nicht im Eingang ({box}) liegen.")
@@ -118,7 +140,7 @@ def clean_folder(value) -> str:
 
 
 def target_root(kind: str, settings: Settings) -> Path:
-    return downloads() / (settings.audiobooks_dir if kind == HOERBUCH else settings.music_dir)
+    return abs_path(settings.audiobooks_dir if kind == HOERBUCH else settings.music_dir)
 
 
 def save_settings(s: Settings) -> None:
@@ -157,6 +179,11 @@ def _first(tags: ID3 | None, key: str) -> str:
     return str(tags[key].text[0]) if getattr(tags[key], "text", None) else ""
 
 
+def _trackno(raw: str) -> int | None:
+    head = raw.split("/", 1)[0].strip()
+    return int(head) if head.isdigit() and 0 < int(head) < 10000 else None
+
+
 def track_id(relpath: str) -> str:
     return hashlib.sha1(relpath.encode()).hexdigest()[:12]
 
@@ -177,6 +204,8 @@ def read_file(path: Path, relpath: str) -> FileInfo:
         id=track_id(relpath), relpath=relpath,
         title=_first(tags, "TIT2"), artist=_first(tags, "TPE1"), genre=_first(tags, "TCON"),
         date=_first(tags, "TDRC") or _first(tags, "TYER"), duration=duration,
+        album=_first(tags, "TALB"), albumartist=_first(tags, "TPE2"),
+        trackno=_trackno(_first(tags, "TRCK")), composer=_first(tags, "TCOM"),
     )
     info = FileInfo(track=t, path=path, mtime=st.st_mtime, size=st.st_size,
                     has_cover=bool(tags and tags.getall("APIC")),
@@ -229,6 +258,212 @@ def load_inbox(min_age: float = 30) -> Inbox:
     return Inbox(groups=groups, files=files,
                  done=[i for i in infos if i.done and i.track.relpath not in ignored],
                  ignored=[i for i in infos if i.track.relpath in ignored])
+
+
+# --- Bibliothek (bereits einsortierte Dateien) ------------------------------------
+
+_INDEX_FILE = "library-index.json"
+_index_loaded = False
+
+
+def _load_index() -> None:
+    """Gelesene Tags aus dem letzten Lauf übernehmen – sonst dauert der erste Aufruf bei
+    tausenden Dateien auf einer USB-Platte lange."""
+    global _index_loaded
+    if _index_loaded:
+        return
+    _index_loaded = True
+    for rel, (mtime, size, t, has_cover, done) in _read_json(_INDEX_FILE, {}).items():
+        if rel in _cache:
+            continue
+        try:
+            track = Track(**t)
+        except TypeError:
+            continue   # älteres Format: neu einlesen
+        _cache[rel] = (mtime, size, FileInfo(track=track, path=abs_path(rel), mtime=mtime, size=size,
+                                             has_cover=has_cover, done=done))
+
+
+def _save_index(rels: set[str]) -> None:
+    data = {}
+    for rel in rels:
+        hit = _cache.get(rel)
+        if hit:
+            mtime, size, info = hit
+            data[rel] = [mtime, size, asdict(info.track), info.has_cover, info.done]
+    _write_json(_INDEX_FILE, data)
+
+
+def scan_library(kind: str, settings: Settings | None = None) -> list[FileInfo]:
+    """Alle MP3s im Musik- bzw. Hörbuchordner. Schlüssel ist der Anzeigepfad (z. B. „Extern/T5/Musik/…“)."""
+    settings = settings or load_settings()
+    root = target_root(kind, settings)
+    if not root.is_dir():
+        return []
+    with LOCK:
+        _load_index()
+        before = len(_cache)
+        changed = False
+        out = []
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
+            for name in sorted(filenames):
+                if name.startswith(".") or not name.lower().endswith(".mp3"):
+                    continue
+                path = Path(dirpath) / name
+                rel = _rel(path)
+                try:
+                    st = path.stat()
+                except OSError:
+                    continue
+                hit = _cache.get(rel)
+                if not (hit and hit[0] == st.st_mtime and hit[1] == st.st_size):
+                    changed = True
+                try:
+                    out.append(read_file(path, rel))
+                except OSError:
+                    continue
+        if changed or len(_cache) != before:
+            other = target_root(MUSIK if kind == HOERBUCH else HOERBUCH, settings)
+            keep = {i.track.relpath for i in out}
+            # Einträge des anderen Ordners behalten, verschwundene Dateien hier vergessen
+            for rel, (_, _, info) in list(_cache.items()):
+                if info.path.is_relative_to(other):
+                    keep.add(rel)
+            _save_index(keep)
+        return out
+
+
+@dataclass
+class LibAlbum:
+    id: str
+    folder: str               # Anzeigepfad des Ordners
+    kind: str
+    files: list[FileInfo]
+    album: str
+    artist: str
+    year: str
+    genre: str
+    problems: list[str]
+
+    @property
+    def name(self) -> str:
+        return self.album or self.folder.rsplit("/", 1)[-1]
+
+    @property
+    def cover_id(self) -> str | None:
+        return next((f.track.id for f in self.files if f.has_cover), None)
+
+    def matches(self, q: str) -> bool:
+        words = [norm(w) for w in q.split()]
+        words = [w for w in words if w]
+        if not words:
+            return True
+        hay = norm(" ".join([self.album, self.artist, self.folder, self.genre] +
+                            [f.track.title + " " + f.track.artist for f in self.files]))
+        return all(w in hay for w in words)
+
+
+def _most_common(values: list[str]) -> str:
+    vals = [v for v in values if v]
+    return max(set(vals), key=vals.count) if vals else ""
+
+
+PROBLEMS = {"cover": "Cover fehlt", "artist": "Interpret uneinheitlich", "album": "Album fehlt",
+            "title": "Titel fehlen", "nr": "Nummern fehlen"}
+
+
+def library_albums(kind: str, settings: Settings | None = None) -> list[LibAlbum]:
+    """Bibliothek nach Ordnern gruppiert: ein Ordner = ein Album bzw. Hörbuch."""
+    files = scan_library(kind, settings)
+    by_dir: dict[str, list[FileInfo]] = {}
+    for f in files:
+        by_dir.setdefault(f.track.folder, []).append(f)
+    out = []
+    for folder, fs in by_dir.items():
+        fs.sort(key=lambda f: (f.track.trackno or 10_000, f.track.relpath))
+        ts = [f.track for f in fs]
+        album = _most_common([t.album for t in ts])
+        artist = _most_common([t.albumartist for t in ts]) or _most_common([t.artist for t in ts])
+        problems = []
+        if not all(f.has_cover for f in fs):
+            problems.append("cover")
+        if len({t.albumartist for t in ts}) > 1 or (not any(t.albumartist for t in ts)
+                                                     and len({t.artist for t in ts}) > 1):
+            problems.append("artist")
+        if not all(t.album for t in ts):
+            problems.append("album")
+        if not all(t.title for t in ts):
+            problems.append("title")
+        if kind == MUSIK and len(ts) > 1 and not all(t.trackno for t in ts):
+            problems.append("nr")
+        out.append(LibAlbum(
+            id=hashlib.sha1(folder.encode()).hexdigest()[:12], folder=folder, kind=kind, files=fs,
+            album=album, artist=artist, year=_most_common([t.date[:4] for t in ts]),
+            genre=_most_common([t.genre for t in ts]), problems=problems))
+    out.sort(key=lambda a: (norm(a.artist) or "~", norm(a.name)))
+    return out
+
+
+def find_album(kind: str, album_id: str) -> LibAlbum | None:
+    return next((a for a in library_albums(kind) if a.id == album_id), None)
+
+
+def group_from_album(a: LibAlbum) -> Group:
+    """Album aus der Bibliothek in dieselbe Form bringen wie eine Gruppe im Eingang."""
+    from .guess import Proposal
+    tracks = [f.track for f in a.files]
+    narrator = _most_common([t.composer for t in tracks]) if a.kind == HOERBUCH else ""
+    proposals = {t.id: Proposal(title=t.title or t.stem,
+                                artist="" if not t.artist or t.artist == a.artist else t.artist,
+                                track=t.trackno, sure=True)
+                 for t in tracks}
+    # ohne Album-Tag: Ordnername als Vorschlag
+    return Group(id=a.id, folder=a.folder, kind=a.kind, album=a.album or a.name, albumartist=a.artist,
+                 year=a.year, genre=a.genre, narrator=narrator, tracks=tracks, proposals=proposals)
+
+
+def cover_from_upload(data: bytes, max_size: int = 1000) -> bytes:
+    """Hochgeladenes Bild prüfen, mittig quadratisch zuschneiden und als JPEG liefern."""
+    from PIL import Image
+
+    try:
+        im = Image.open(io.BytesIO(data))
+        im.load()
+    except Exception:
+        raise ApplyError("Das Cover ist kein lesbares Bild (JPEG oder PNG).")
+    w, h = im.size
+    side = min(w, h)
+    im = im.crop(((w - side) // 2, (h - side) // 2, (w - side) // 2 + side, (h - side) // 2 + side))
+    im = im.convert("RGB")
+    if side > max_size:
+        im = im.resize((max_size, max_size), Image.LANCZOS)
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=90)
+    return buf.getvalue()
+
+
+def file_by_id(tid: str) -> FileInfo | None:
+    """Datei aus dem Lese-Cache (Bibliothek oder Eingang) über ihre ID finden."""
+    _load_index()
+    return next((info for _, _, info in list(_cache.values()) if info.track.id == tid), None)
+
+
+IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp")
+
+
+def folder_images(a: LibAlbum) -> dict[str, Path]:
+    """Bilder im Albumordner (z. B. cover.jpg, folder.jpg) – lassen sich als Cover übernehmen."""
+    d = abs_path(a.folder)
+    try:
+        return {p.name: p for p in sorted(d.iterdir())
+                if p.is_file() and p.suffix.lower() in IMAGE_EXT and not p.name.startswith(".")}
+    except OSError:
+        return {}
+
+
+def pending_cover_path(album_id: str) -> Path:
+    return data_dir() / "covers" / f"{album_id}.jpg"
 
 
 # --- Cover ---------------------------------------------------------------------
@@ -302,6 +537,8 @@ class Plan:
     narrator: str = ""
     move: bool = True
     items: list[Item] = field(default_factory=list)
+    keep_name: bool = False        # nicht verschieben und auch nicht umbenennen (Bibliothek)
+    cover: bytes | None = None     # neues Cover (JPEG) für alle Dateien
 
 
 class ApplyError(Exception):
@@ -343,7 +580,10 @@ def write_tags(path: Path, plan: Plan, item: Item, total: int, settings: Setting
     if settings.strip_description:
         for key in REMOVE_FRAMES:
             tags.delall(key)
-    if settings.square_cover:
+    if plan.cover:
+        tags.delall("APIC")
+        tags.add(APIC(encoding=3, mime="image/jpeg", type=3, desc="Cover", data=plan.cover))
+    elif settings.square_cover:
         pics = tags.getall("APIC")
         if pics:
             sq = square_jpeg(pics[0].data)
@@ -362,7 +602,9 @@ def target_for(plan: Plan, item: Item, info: FileInfo, settings: Settings | None
         root = s.audiobooks_dir if plan.kind == HOERBUCH else s.music_dir
         rel = target_relpath(plan.kind, plan.album, plan.albumartist, item.title, item.track,
                              plan.narrator, plan.genre, multi=multi, root=root)
-        return downloads() / rel
+        return abs_path(rel)
+    if plan.keep_name:
+        return info.path   # Bibliothek: nur Tags ändern, Datei bleibt, wo sie ist
     # bleibt im Eingang, bekommt nur einen sauberen Namen
     prefix = f"{item.track:02d} - " if item.track and multi and plan.kind == MUSIK else ""
     return info.path.with_name(prefix + safe_name(item.title) + ".mp3")
@@ -373,10 +615,7 @@ def preview_targets(plan: Plan, files: dict[str, FileInfo], settings: Settings |
     settings = settings or load_settings()
     for it in plan.items:
         p = target_for(plan, it, files[it.track_id], settings)
-        try:
-            out[it.track_id] = p.relative_to(downloads()).as_posix()
-        except ValueError:
-            out[it.track_id] = p.as_posix()
+        out[it.track_id] = _rel(p)
     return out
 
 
@@ -436,7 +675,10 @@ def apply(plan: Plan, files: dict[str, FileInfo], settings: Settings, auto: bool
                          "title": item.title})
             _cache.pop(info.track.relpath, None)
         for d in sorted(sources, key=lambda p: len(p.parts), reverse=True):
-            _remove_empty_dirs(d)
+            if d.resolve() == inbox().resolve() or inbox().resolve() in d.resolve().parents:
+                _remove_empty_dirs(d)
+            else:
+                _remove_empty_dirs_lib(d)
         entry = {
             "id": entry_id, "time": time.time(), "auto": auto, "kind": plan.kind,
             "label": f"{plan.albumartist} – {plan.album}" if plan.albumartist else plan.album,
@@ -469,24 +711,17 @@ def _check_writable(src: Path, dst: Path) -> str | None:
     return None
 
 
-def _owner() -> tuple[int, int] | None:
-    """Besitzer des Download-Ordners – neue Ordner/Dateien bekommen denselben (falls wir root sind)."""
-    if os.geteuid() != 0:
-        return None
-    try:
-        st = downloads().stat()
-        return st.st_uid, st.st_gid
-    except OSError:
-        return None
-
-
 def fix_owner(p: Path) -> None:
-    own = _owner()
-    if own:
-        try:
-            os.chown(p, *own)
-        except OSError:
-            pass
+    """Neue Ordner/Dateien bekommen den Besitzer des Ordners darüber (falls wir root sind).
+
+    So passt es in Downloads wie auf einer externen Platte mit anderem Besitzer."""
+    if os.geteuid() != 0:
+        return
+    try:
+        st = p.parent.stat()
+        os.chown(p, st.st_uid, st.st_gid)
+    except OSError:
+        pass
 
 
 def make_dirs(d: Path) -> None:
@@ -522,10 +757,13 @@ def _touch(p: Path) -> Path:
 
 
 def _rel(p: Path) -> str:
-    try:
-        return p.relative_to(downloads()).as_posix()
-    except ValueError:
-        return p.as_posix()
+    """Anzeigepfad: relativ zu Downloads bzw. „Extern/…“ für externe Platten (Gegenstück zu abs_path)."""
+    for root, prefix in ((downloads(), ""), (external(), EXTERN + "/")):
+        try:
+            return prefix + p.relative_to(root).as_posix()
+        except ValueError:
+            continue
+    return p.as_posix()
 
 
 def _move(src: Path, dst: Path) -> None:
@@ -592,7 +830,7 @@ def undo(entry_id: str) -> list[str]:
         undo_dir = data_dir() / "undo" / entry_id
         errors = []
         for it in reversed(entry["items"]):
-            cur, old = downloads() / it["new"], downloads() / it["old"]
+            cur, old = abs_path(it["new"]), abs_path(it["old"])
             if not cur.exists():
                 errors.append(f"Nicht mehr da: {it['new']}")
                 continue
@@ -621,13 +859,14 @@ def _remove_empty_dirs_lib(d: Path) -> None:
     Die Zielordner selbst bleiben stehen – auch die Standardordner und frühere Einstellungen,
     falls der Ordner inzwischen geändert wurde."""
     s = load_settings()
-    stop = {downloads().resolve(), inbox().resolve()}
+    roots = [downloads().resolve(), external().resolve()]
+    stop = set(roots) | {inbox().resolve()}
     for rel in {s.music_dir, s.audiobooks_dir, DEFAULT_MUSIC_DIR, DEFAULT_AUDIOBOOKS_DIR}:
-        p = downloads() / rel
-        stop.add(p.resolve())
-        stop.update(q.resolve() for q in p.parents if downloads() in q.parents)
+        p = abs_path(rel).resolve()
+        stop.add(p)
+        stop.update(p.parents)   # alles oberhalb eines Zielordners bleibt stehen
     d = d.resolve()
-    while d not in stop and downloads().resolve() in d.parents:
+    while d not in stop and any(r in d.parents for r in roots):
         try:
             d.rmdir()
         except OSError:

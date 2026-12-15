@@ -37,8 +37,10 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("TAGGER_DOWNLOADS", str(dl))
     monkeypatch.setenv("TAGGER_DATA_DIR", str(data))
     monkeypatch.setenv("TAGGER_NO_WORKER", "1")
+    monkeypatch.setenv("TAGGER_EXTERNAL", str(tmp_path / "external"))
     from tagger import library
     library._cache.clear()
+    library._index_loaded = False
     inbox = dl / "metube"
     album = inbox / "Rend Collective - GOOD NEWS (Official Album Playlist)"
     make_mp3(album / "Rend Collective - Yahweh (Audio).mp3", "Rend Collective - Yahweh (Audio)", "Rend Collective", date="2018")
@@ -277,7 +279,8 @@ def test_hoerbuch_in_eigenen_ordner(client, env):
 @pytest.mark.parametrize("music,books,fehler", [
     ("../etc", "audiobooks", ".."),
     ("metube/musik", "audiobooks", "Eingang"),
-    ("", "audiobooks", "Unterordner"),
+    ("", "audiobooks", "Ordner angeben"),
+    ("Extern/T5", "audiobooks", "Platte und Ordner"),
     ("music", "music", "getrennte"),
     ("music", "music/hoerbuecher", "getrennte"),
     (".versteckt", "audiobooks", "Versteckte"),

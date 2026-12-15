@@ -85,7 +85,7 @@ def clean(v) -> str:
     return " ".join(str(v or "").split())
 
 
-def plan_from_form(g: Group, form, settings: lib.Settings) -> lib.Plan:
+def plan_from_form(g: Group, form, settings: lib.Settings, library: bool = False) -> lib.Plan:
     kind = form.get("kind") if form.get("kind") in (MUSIK, HOERBUCH) else g.kind
     albumartist = clean(form.get("albumartist"))
     # Albuminterpret oben geändert: Titel, die noch den alten Albuminterpreten (oder den erkannten
@@ -109,7 +109,8 @@ def plan_from_form(g: Group, form, settings: lib.Settings) -> lib.Plan:
     return lib.Plan(
         group_id=g.id, kind=kind, album=clean(form.get("album")), albumartist=albumartist,
         year=clean(form.get("year"))[:4], genre=clean(form.get("genre")), narrator=clean(form.get("narrator")),
-        move=form.get("target", "move") == "move", items=items,
+        move=form.get("target", "keep" if library else "move") == "move", items=items,
+        keep_name=library and form.get("target", "keep") != "move",
     )
 
 
@@ -136,8 +137,13 @@ def group_page(request: Request, gid: str):
     settings = lib.load_settings()
     plan = lib.plan_from_group(g, settings)
     return render(request, "group.html", g=g, plan=plan, box=box, settings=settings,
-                  items_by_id={i.track_id: i for i in plan.items},
+                  items_by_id={i.track_id: i for i in plan.items}, **inbox_ctx(g, settings),
                   targets=lib.preview_targets(plan, box.files, settings), selected={t.id for t in g.tracks})
+
+
+def inbox_ctx(g: Group, settings: lib.Settings) -> dict:
+    return {"library": False, "post_url": f"/gruppe/{g.id}", "back_url": "/", "back_label": "Eingang",
+            "cover_url": f"/cover/{g.tracks[0].id}?sq={1 if settings.square_cover else 0}"}
 
 
 @app.post("/gruppe/{gid}", response_class=HTMLResponse)
@@ -174,7 +180,7 @@ async def group_post(request: Request, gid: str):
     else:
         err = None
     return render(request, "group.html", g=g, plan=plan, box=box, settings=settings,
-                  items_by_id={i.track_id: i for i in plan.items}, err=err,
+                  items_by_id={i.track_id: i for i in plan.items}, err=err, **inbox_ctx(g, settings),
                   targets=lib.preview_targets(plan, box.files, settings), selected={i.track_id for i in plan.items})
 
 
@@ -221,7 +227,7 @@ def history_undo(entry_id: str):
         return redirect("/verlauf", err=str(e))
     if errors:
         return redirect("/verlauf", err="Teilweise rückgängig gemacht: " + "; ".join(errors))
-    return redirect("/", msg="Rückgängig gemacht – die Dateien liegen wieder im Eingang.")
+    return redirect("/verlauf", msg="Rückgängig gemacht – Dateien und Tags sind wieder wie vorher.")
 
 
 @app.get("/einstellungen", response_class=HTMLResponse)
@@ -230,9 +236,7 @@ def settings_page(request: Request):
 
 
 def folder_info(p: Path) -> dict:
-    dl = lib.downloads()
-    return {"path": p.relative_to(dl).as_posix() if p.is_relative_to(dl) else str(p),
-            "exists": p.is_dir(), "writable": p.is_dir() and os.access(p, os.W_OK)}
+    return {"path": lib._rel(p), "exists": p.is_dir(), "writable": p.is_dir() and os.access(p, os.W_OK)}
 
 
 def folder_choices() -> list[str]:
@@ -248,14 +252,22 @@ def folder_choices() -> list[str]:
                     if e.is_dir() and not e.name.startswith(".") and e != box and not box.is_relative_to(e)][:20]
     except OSError:
         pass
-    return out[:200]
+    # externe Platten: Extern/<Platte> und Extern/<Platte>/<Ordner>
+    try:
+        for disk in sorted(lib.external().iterdir()):
+            if not disk.is_dir() or disk.name.startswith("."):
+                continue
+            out += [f"{lib.EXTERN}/{disk.name}/{e.name}" for e in sorted(disk.iterdir())
+                    if e.is_dir() and not e.name.startswith(".")][:30]
+    except OSError:
+        pass
+    return out[:300]
 
 
 def settings_ctx(settings: lib.Settings | None = None, **extra) -> dict:
     s = settings or lib.load_settings()
-    dl = lib.downloads()
-    folders = {"inbox": folder_info(lib.inbox()), "music": folder_info(dl / s.music_dir),
-               "audiobooks": folder_info(dl / s.audiobooks_dir)}
+    folders = {"inbox": folder_info(lib.inbox()), "music": folder_info(lib.abs_path(s.music_dir)),
+               "audiobooks": folder_info(lib.abs_path(s.audiobooks_dir))}
     return {"settings": s, "folders": folders, "choices": folder_choices(), "box": lib.load_inbox(),
             "worker": worker, **extra}
 
@@ -308,3 +320,138 @@ def forget():
     _, ignored = lib.load_memory()
     lib.save_memory(lib.Memory(), ignored)
     return redirect("/einstellungen", msg="Gelernte Zuordnungen gelöscht.")
+
+
+# --- Bibliothek ------------------------------------------------------------------
+
+KINDS = {"musik": MUSIK, "hoerbuch": HOERBUCH}
+PAGE_SIZE = 60
+
+
+def kind_or_404(art: str) -> str:
+    if art not in KINDS:
+        raise HTTPException(404, "Unbekannte Bibliothek.")
+    return KINDS[art]
+
+
+@app.get("/bibliothek", response_class=HTMLResponse)
+def library_page(request: Request, art: str = "musik", q: str = "", nur: str = "", seite: int = 1):
+    kind = kind_or_404(art)
+    settings = lib.load_settings()
+    root = lib.target_root(kind, settings)
+    albums = lib.library_albums(kind, settings)
+    found = [a for a in albums if a.matches(q)]
+    counts = {k: sum(1 for a in found if k in a.problems) for k in lib.PROBLEMS}
+    if nur in lib.PROBLEMS:
+        found = [a for a in found if nur in a.problems]
+    pages = max(1, -(-len(found) // PAGE_SIZE))
+    seite = min(max(1, seite), pages)
+    return render(request, "library.html", art=art, kind=kind, q=q, nur=nur, seite=seite, pages=pages,
+                  albums=found[(seite - 1) * PAGE_SIZE: seite * PAGE_SIZE], n_found=len(found),
+                  n_albums=len(albums), n_files=sum(len(a.files) for a in albums), counts=counts,
+                  problems=lib.PROBLEMS, root=lib._rel(root), root_ok=root.is_dir(),
+                  root_setting=settings.audiobooks_dir if kind == HOERBUCH else settings.music_dir)
+
+
+@app.get("/bibliothek/cover/{tid}")
+def library_cover(tid: str):
+    info = lib.file_by_id(tid)
+    data = lib.cover_bytes(info.path, square=False) if info else None
+    if not data:
+        return Response(status_code=404)
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "max-age=600"})
+
+
+@app.get("/bibliothek/neues-cover/{aid}")
+def pending_cover(aid: str):
+    p = lib.pending_cover_path(aid)
+    if not p.is_file():
+        return Response(status_code=404)
+    return Response(p.read_bytes(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+def album_or_404(kind: str, aid: str) -> lib.LibAlbum:
+    a = lib.find_album(kind, aid)
+    if not a:
+        raise HTTPException(404, "Dieses Album gibt es nicht mehr – vermutlich umbenannt oder verschoben.")
+    return a
+
+
+def library_ctx(art: str, a: lib.LibAlbum) -> dict:
+    pending = lib.pending_cover_path(a.id).is_file()
+    cover = (f"/bibliothek/neues-cover/{a.id}?t={int(lib.pending_cover_path(a.id).stat().st_mtime)}" if pending
+             else f"/bibliothek/cover/{a.cover_id}" if a.cover_id else "")
+    return {"library": True, "post_url": f"/bibliothek/{art}/{a.id}", "back_url": f"/bibliothek?art={art}",
+            "back_label": "Bibliothek", "cover_url": cover, "pending_cover": pending,
+            "folder_images": lib.folder_images(a)}
+
+
+def render_album(request: Request, art: str, a: lib.LibAlbum, g: Group, plan: lib.Plan, settings, **extra):
+    files = {f.track.id: f for f in a.files}
+    return render(request, "group.html", g=g, plan=plan, settings=settings,
+                  items_by_id={i.track_id: i for i in plan.items}, **library_ctx(art, a),
+                  targets=lib.preview_targets(plan, files, settings), **extra)
+
+
+@app.get("/bibliothek/{art}/{aid}", response_class=HTMLResponse)
+def album_page(request: Request, art: str, aid: str):
+    kind = kind_or_404(art)
+    a = album_or_404(kind, aid)
+    settings = lib.load_settings()
+    g = lib.group_from_album(a)
+    plan = lib.plan_from_group(g, settings)
+    plan.move, plan.keep_name = False, True
+    return render_album(request, art, a, g, plan, settings, selected={t.id for t in g.tracks})
+
+
+@app.post("/bibliothek/{art}/{aid}", response_class=HTMLResponse)
+async def album_post(request: Request, art: str, aid: str):
+    kind = kind_or_404(art)
+    form = await request.form(max_fields=MAX_FORM_FIELDS)
+    a = album_or_404(kind, aid)
+    settings = lib.load_settings()
+    g = lib.group_from_album(a)
+    action = form.get("action", "preview")
+    pending = lib.pending_cover_path(a.id)
+    err = None
+
+    upload = form.get("cover")
+    try:
+        if action == "drop-cover":
+            pending.unlink(missing_ok=True)
+        elif action.startswith("folder-cover:"):
+            img = lib.folder_images(a).get(action.split(":", 1)[1])
+            if img:
+                pending.parent.mkdir(parents=True, exist_ok=True)
+                pending.write_bytes(lib.cover_from_upload(img.read_bytes()))
+        elif upload is not None and getattr(upload, "filename", ""):
+            data = await upload.read()
+            if data:
+                pending.parent.mkdir(parents=True, exist_ok=True)
+                pending.write_bytes(lib.cover_from_upload(data))
+    except lib.ApplyError as e:
+        err = str(e)
+
+    plan = plan_from_form(g, form, settings, library=True)
+    plan.kind = kind   # die Bibliothek wechselt nicht zwischen Musik und Hörbuch
+    if pending.is_file():
+        plan.cover = pending.read_bytes()
+    if action == "apply" and not err:
+        try:
+            files = {f.track.id: f for f in a.files}
+            entry = lib.apply(plan, files, settings)
+        except lib.ApplyError as e:
+            err = str(e)
+        else:
+            n = len(entry["items"])
+            if n:
+                pending.unlink(missing_ok=True)
+            text = f"{n} Datei(en) geändert: {entry['label']}"
+            if entry["errors"] and not n:
+                err = "Nichts geändert, die Dateien sind unverändert. " + "; ".join(entry["errors"])
+            elif entry["errors"]:
+                return redirect("/verlauf", err=text + " – Probleme: " + "; ".join(entry["errors"]))
+            else:
+                return redirect("/bibliothek", art=art, q=plan.album, msg=text)
+    return render_album(request, art, a, g, plan, settings, err=err,
+                        selected={i.track_id for i in plan.items})

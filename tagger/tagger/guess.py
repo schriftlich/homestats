@@ -57,6 +57,11 @@ class Track:
     genre: str = ""
     date: str = ""
     duration: float = 0.0
+    # nur für die Bibliothek (bereits einsortierte Dateien)
+    album: str = ""
+    albumartist: str = ""
+    trackno: int | None = None
+    composer: str = ""        # bei Hörbüchern: Sprecher
 
     @property
     def folder(self) -> str:

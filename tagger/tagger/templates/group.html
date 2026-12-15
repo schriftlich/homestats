@@ -2,22 +2,23 @@
 {% block title %}{{ plan.album or g.folder }} – MP3-Tagger{% endblock %}
 {% block content %}
 {% set book = plan.kind == HOERBUCH %}
-<p class="small"><a href="/">← Eingang</a></p>
+<p class="small"><a href="{{ back_url }}">← {{ back_label }}</a></p>
 <div class="head">
-  <img class="cover big" src="/cover/{{ g.tracks[0].id }}?sq={{ 1 if settings.square_cover else 0 }}" alt="" onerror="this.style.visibility='hidden'">
+  {% if cover_url %}<img class="cover big" src="{{ cover_url }}" alt="" onerror="this.style.visibility='hidden'">{% else %}<div class="cover big nocover">kein Cover</div>{% endif %}
   <div>
     <h1>{{ plan.album or g.folder or g.tracks[0].stem }}</h1>
-    <div class="muted small">{{ g.folder or 'Einzelne Datei' }} · {{ g.tracks|length }} {{ 'Datei' if g.tracks|length == 1 else 'Dateien' }}</div>
+    <div class="muted small mono-wrap">{{ g.folder or 'Einzelne Datei' }} · {{ g.tracks|length }} {{ 'Datei' if g.tracks|length == 1 else 'Dateien' }}</div>
   </div>
 </div>
 {% for w in g.warnings %}<div class="msg warn">{{ w }}</div>{% endfor %}
 
-<form method="post" action="/gruppe/{{ g.id }}" id="f">
+<form method="post" action="{{ post_url }}" id="f"{% if library %} enctype="multipart/form-data"{% endif %}>
   <div class="card">
     <div class="row">
       <h2 style="margin:0">{{ 'Hörbuch' if book else 'Album' }}</h2>
       <span class="spacer"></span>
-      {% if book %}
+      {% if library %}
+      {% elif book %}
       <button class="btn small" name="action" value="as-musik" type="submit">Ist Musik</button>
       {% else %}
       <button class="btn small" name="action" value="as-hoerbuch" type="submit">Ist ein Hörbuch</button>
@@ -41,12 +42,37 @@
     <datalist id="genres">
       {% for x in (['Hörbuch', 'Hörspiel'] if book else ['Worship', 'Folk', 'Lobpreis', 'Pop', 'Klassik', 'Kinder', 'Weihnachten', 'Live']) %}<option value="{{ x }}">{% endfor %}
     </datalist>
-    <label>Ziel</label>
+    <label>{{ 'Dateien' if library else 'Ziel' }}</label>
     <div class="seg">
+      {% if library %}
+      <label><input type="radio" name="target" value="keep" {{ 'checked' if not plan.move }}>Nur Tags ändern</label>
+      <label><input type="radio" name="target" value="move" {{ 'checked' if plan.move }}>Neu einsortieren</label>
+      {% else %}
       <label><input type="radio" name="target" value="move" {{ 'checked' if plan.move }}>{{ 'In Audiobookshelf' if book else 'In Navidrome' }} einsortieren</label>
       <label><input type="radio" name="target" value="here" {{ 'checked' if not plan.move }}>Hier lassen, nur umbenennen</label>
+      {% endif %}
     </div>
+    {% if library %}<p class="hint">„Neu einsortieren“ benennt Ordner und Dateien passend zu den Tags um ({{ 'Autor/Buch' if book else 'Interpret/Album/Nr - Titel' }}).</p>{% endif %}
   </div>
+
+  {% if library %}
+  <div class="card">
+    <h2>Cover</h2>
+    {% if pending_cover %}
+    <p class="hint">Neues Cover ausgewählt – es wird beim Übernehmen in alle ausgewählten Dateien geschrieben.</p>
+    <button class="btn small" name="action" value="drop-cover" type="submit" formnovalidate>Neues Cover verwerfen</button>
+    {% endif %}
+    <label for="cover">Bild hochladen (JPEG/PNG, wird quadratisch zugeschnitten)</label>
+    <input id="cover" name="cover" type="file" accept="image/jpeg,image/png,image/webp">
+    <button class="btn small" name="action" value="preview" type="submit" style="margin-top:8px" formnovalidate>Cover anzeigen</button>
+    {% if folder_images %}
+    <p class="hint" style="margin-top:12px">Bilder im Albumordner:</p>
+    <div class="actions" style="justify-content:flex-start;flex-wrap:wrap">
+      {% for name in folder_images %}<button class="btn small" name="action" value="folder-cover:{{ name }}" type="submit" formnovalidate>{{ name }} als Cover</button>{% endfor %}
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
 
   <div class="card">
     <h2>{{ 'Dateien' if book else 'Titel' }}</h2>
@@ -67,7 +93,7 @@
             {% if not book %}
             <input name="artist-{{ t.id }}" value="{{ item.artist if item else p.artist }}" placeholder="Interpret (leer = Albuminterpret)" aria-label="Interpret" style="min-height:36px;padding:6px 10px;font-size:14px">
             {% else %}<input type="hidden" name="artist-{{ t.id }}" value="">{% endif %}
-            <div class="orig">vorher: {{ t.title or t.stem }}{% if not book and t.artist %} · Kanal: {{ t.artist }}{% endif %}</div>
+            <div class="orig">vorher: {{ t.title or t.stem }}{% if not book and t.artist %} · {{ 'Interpret' if library else 'Kanal' }}: {{ t.artist }}{% endif %}</div>
             {% if t.id in targets %}<div class="dest">→ <b>{{ targets[t.id] }}</b></div>{% endif %}
             {% for n in p.notes %}<span class="badge warn">{{ n }}</span>{% endfor %}
           </div>
@@ -81,8 +107,12 @@
     <button class="btn" name="action" value="preview" type="submit">Vorschau aktualisieren</button>
     <button class="btn primary" name="action" value="apply" type="submit">Übernehmen</button>
   </div>
+  {% if library %}
+  <p class="hint">Tags werden in die ausgewählten Dateien geschrieben. Im Verlauf lässt sich alles rückgängig machen.</p>
+  {% else %}
   <p class="hint">Tags werden geschrieben{% if settings.square_cover %}, das Cover quadratisch zugeschnitten{% endif %}{% if settings.strip_description %} und die Videobeschreibung entfernt{% endif %}. Im Verlauf lässt sich alles rückgängig machen. Deine Korrekturen an Interpret/Autor merkt sich die App für künftige Downloads.</p>
   <div class="actions"><button class="btn danger small" name="action" value="ignore" type="submit" formnovalidate>Ausblenden (nicht bearbeiten)</button></div>
+  {% endif %}
 </form>
 <script>
   var all = document.getElementById('artist-all');

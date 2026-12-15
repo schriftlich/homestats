@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Bibliothek – MP3-Tagger{% endblock %}
+{% block content %}
+<div class="tabs">
+  <a href="/bibliothek?art=musik" class="{{ 'on' if art == 'musik' }}">Musik</a>
+  <a href="/bibliothek?art=hoerbuch" class="{{ 'on' if art == 'hoerbuch' }}">Hörbücher</a>
+</div>
+
+{% if not root_ok %}
+<div class="msg err">Der Ordner <span class="mono">{{ root }}</span> wurde nicht gefunden.
+  {% if root.startswith('Extern/') %}Ist die Platte angeschlossen?{% endif %}
+  Den Ordner stellst du in den <a href="/einstellungen">Einstellungen</a> ein (gerade: <span class="mono">{{ root_setting }}</span>).</div>
+{% else %}
+<form class="search" method="get" action="/bibliothek">
+  <input type="hidden" name="art" value="{{ art }}">
+  {% if nur %}<input type="hidden" name="nur" value="{{ nur }}">{% endif %}
+  <input type="search" name="q" value="{{ q }}" placeholder="Interpret, Album, Titel …" aria-label="Suchen" autocomplete="off">
+  <button class="btn" type="submit">Suchen</button>
+</form>
+<div class="chips">
+  <a href="/bibliothek?{{ {'art': art, 'q': q}|urlencode }}" class="{{ 'on' if not nur }}">Alle</a>
+  {% for key, label in problems.items() %}{% if counts[key] or nur == key %}
+  <a href="/bibliothek?{{ {'art': art, 'q': q, 'nur': key}|urlencode }}" class="{{ 'on' if nur == key }}">{{ label }} · {{ counts[key] }}</a>
+  {% endif %}{% endfor %}
+</div>
+
+<div class="card">
+  <h2 style="margin-bottom:2px">{{ n_found }} {{ 'Album' if n_found == 1 else 'Alben' if kind == MUSIK else 'Hörbücher' }}{% if q or nur %} gefunden{% endif %}</h2>
+  <p class="hint mono-wrap" style="margin-top:0">{{ root }} · {{ n_albums }} Ordner, {{ n_files }} Dateien</p>
+  {% if not albums %}
+  <p class="muted">{{ 'Nichts gefunden.' if q or nur else 'Hier liegen noch keine MP3s.' }}</p>
+  {% else %}
+  <ul class="groups">
+    {% for a in albums %}
+    <li><a href="/bibliothek/{{ art }}/{{ a.id }}">
+      {% if a.cover_id %}<img class="cover" src="/bibliothek/cover/{{ a.cover_id }}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">{% else %}<div class="cover nocover">kein<br>Cover</div>{% endif %}
+      <div class="main">
+        <div class="title">{{ a.name }}</div>
+        <div class="meta">{{ a.artist or '–' }} · {{ a.files|length }} {{ 'Datei' if a.files|length == 1 else 'Dateien' }}{% if a.year %} · {{ a.year }}{% endif %}</div>
+        {% if a.problems %}<div class="badges">{% for p in a.problems %}<span class="badge warn">{{ problems[p] }}</span>{% endfor %}</div>{% endif %}
+      </div>
+    </a></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if pages > 1 %}
+  <div class="pager">
+    {% if seite > 1 %}<a class="btn small" href="/bibliothek?{{ {'art': art, 'q': q, 'nur': nur, 'seite': seite - 1}|urlencode }}">← Zurück</a>{% else %}<span></span>{% endif %}
+    <span class="small muted">Seite {{ seite }} von {{ pages }}</span>
+    {% if seite < pages %}<a class="btn small" href="/bibliothek?{{ {'art': art, 'q': q, 'nur': nur, 'seite': seite + 1}|urlencode }}">Weiter →</a>{% else %}<span></span>{% endif %}
+  </div>
+  {% endif %}
+</div>
+<p class="hint">Ein Ordner ist ein Album bzw. Hörbuch. Änderungen landen im Verlauf und lassen sich dort rückgängig machen.</p>
+{% endif %}
+{% endblock %}

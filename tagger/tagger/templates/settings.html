@@ -8,13 +8,12 @@
   <p class="hint">Sonst bleiben die Dateien im MeTube-Ordner und werden nur getaggt und umbenannt.</p>
 
   <h2 style="margin-top:22px">Zielordner</h2>
-  <p class="hint">Unterordner von Downloads. Fehlende Ordner werden beim ersten Einsortieren angelegt.</p>
+  <p class="hint">Ein Unterordner von Downloads (z. B. <span class="mono">music</span>) oder ein Ordner auf einer externen Platte (z. B. <span class="mono">Extern/T5/Musik</span>). Fehlende Ordner werden beim ersten Einsortieren angelegt. Der Musikordner ist auch die Bibliothek.</p>
   {% set fe = folder_errors or {} %}
   {% for key, label, app in (('music', 'Musik', 'Navidrome'), ('audiobooks', 'Hörbücher', 'Audiobookshelf')) %}
   {% set f = folders[key] %}
   <label for="{{ key }}_dir">{{ label }} <span class="muted">({{ app }})</span></label>
   <div class="folder-input">
-    <span class="mono muted">Downloads/</span>
     <input id="{{ key }}_dir" name="{{ key }}_dir" value="{{ settings[key ~ '_dir'] }}" list="folder-choices" required
            autocomplete="off" spellcheck="false" class="mono" {% if fe[key ~ '_dir'] %}aria-invalid="true"{% endif %}>
     {% if not fe[key ~ '_dir'] %}{% if f.writable %}<span class="badge ok">ok</span>{% elif f.exists %}<span class="badge warn">nur lesen</span>{% else %}<span class="badge">neu</span>{% endif %}{% endif %}

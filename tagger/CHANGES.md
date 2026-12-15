@@ -1,3 +1,5 @@
-- Zielordner für Musik und Hörbücher lassen sich in den Einstellungen festlegen (Unterordner von Downloads)
-- Große Ordner mit über 1000 Dateien (z. B. komplette Editionen) lassen sich in einem Rutsch taggen
-- Albuminterpret oben ändern gilt für alle Titel; neuer Knopf „Für alle Titel setzen“
+- Neue Ansicht „Bibliothek“: Musik und Hörbücher durchsuchen, Filter für fehlende Cover, uneinheitliche Interpreten, fehlende Alben und Nummern
+- Alben in der Bibliothek ausbessern: Interpret, Album, Jahr, Genre, einzelne Titel und Nummern
+- Cover setzen: Bild hochladen oder ein Bild aus dem Albumordner (z. B. folder.jpg) übernehmen
+- Wahlweise nur Tags ändern oder Ordner und Dateien neu einsortieren; alles im Verlauf rückgängig zu machen
+- Externe Platten: Musik- und Hörbuchordner können jetzt z. B. „Extern/T5/Musik“ sein

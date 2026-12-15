@@ -17,3 +17,5 @@ services:
       - ${APP_DATA_DIR}/data:/data
       # Gemeinsamer Download-Ordner: metube (Eingang), music (Navidrome), audiobooks (Audiobookshelf)
       - ${UMBREL_ROOT}/data/storage/downloads:/downloads
+      # Externe Platten (z. B. T5) – in den Einstellungen als „Extern/T5/Musik“ wählbar
+      - ${UMBREL_ROOT}/external:/external
