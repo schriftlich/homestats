@@ -52,7 +52,18 @@ def duration(sec: float) -> str:
 
 
 templates.env.filters.update(dtime=dtime, duration=duration)
-templates.env.globals.update(version=__version__, HOERBUCH=HOERBUCH, MUSIK=MUSIK)
+# Prüfsumme der statischen Dateien an die Adresse hängen: nach einem Update lädt der Browser
+# garantiert das neue CSS statt einer zwischengespeicherten alten Fassung.
+def _asset_version() -> str:
+    import hashlib
+    h = hashlib.sha1()
+    for f in sorted((BASE / "static").iterdir()):
+        if f.is_file():
+            h.update(f.read_bytes())
+    return h.hexdigest()[:10]
+
+
+templates.env.globals.update(version=__version__, HOERBUCH=HOERBUCH, MUSIK=MUSIK, asset_v=_asset_version())
 
 
 @app.middleware("http")

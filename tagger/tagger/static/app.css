@@ -304,7 +304,7 @@ input[aria-invalid=true] { border-color: var(--bad); }
 @media (min-width: 960px) {
   body { padding-bottom: 0; padding-left: 232px; }
   .top { display: none; }
-  main { max-width: 1180px; padding: 28px 32px 40px; }
+  main { max-width: 1440px; padding: 28px 32px 40px; }
   .nav { top: 0; right: auto; width: 232px; display: flex; flex-direction: column; gap: 2px;
     padding: 16px 12px; box-shadow: 1px 0 0 var(--border); background: var(--surface); backdrop-filter: none; }
   .nav-brand { display: flex !important; flex-direction: row !important; align-items: center; gap: 10px; padding: 6px 10px 18px;

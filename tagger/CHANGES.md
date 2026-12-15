@@ -1,2 +1,2 @@
-- Coversuche jetzt auch im Eingang: MusicBrainz und iTunes, Bild hochladen oder Bild aus dem Ordner übernehmen
-- Ohne neues Cover bleibt wie bisher das YouTube-Vorschaubild
+- Behoben: Nach einem Update konnte der Browser das alte Layout aus dem Zwischenspeicher verwenden (riesige Lupe, zerfallene Navigation). Das CSS wird jetzt nach jedem Update garantiert neu geladen.
+- Inhalt nutzt auf großen Bildschirmen mehr Breite

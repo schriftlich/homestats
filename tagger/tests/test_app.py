@@ -324,3 +324,12 @@ def test_grosse_gruppe_und_interpret_fuer_alle(client, env):
     assert len(files) == 1300
     artists = {str(ID3(f)["TPE1"]) for f in files}
     assert artists == {"Johann Sebastian Bach", "Ton Koopman"}
+
+
+def test_css_mit_pruefsumme(client):
+    import re as _re
+    html = client.get("/").text
+    m = _re.search(r'href="[^"]*app\.css\?v=([0-9a-f]{10})"', html)
+    assert m
+    r = client.get(f"/static/app.css?v={m.group(1)}")
+    assert r.status_code == 200 and ".nav-brand" in r.text
