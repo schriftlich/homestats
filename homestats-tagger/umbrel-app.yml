@@ -2,7 +2,7 @@ manifestVersion: 1
 id: homestats-tagger
 category: media
 name: MP3-Tagger
-version: "0.6.0"
+version: "0.6.1"
 tagline: MeTube-Downloads sauber taggen und in Navidrome oder Audiobookshelf einsortieren
 icon: https://raw.githubusercontent.com/schriftlich/homestats/main/homestats-tagger/icon.svg
 description: >-
@@ -23,10 +23,10 @@ description: >-
 
   - Verlauf mit „Rückgängig“
 releaseNotes: >-
-  - Coversuche jetzt auch im Eingang: MusicBrainz und iTunes, Bild hochladen oder Bild aus dem Ordner übernehmen
+  - Behoben: Nach einem Update konnte der Browser das alte Layout aus dem Zwischenspeicher verwenden (riesige Lupe, zerfallene Navigation). Das CSS wird jetzt nach jedem Update garantiert neu geladen.
 
 
-  - Ohne neues Cover bleibt wie bisher das YouTube-Vorschaubild
+  - Inhalt nutzt auf großen Bildschirmen mehr Breite
 
 developer: schriftlich
 website: https://github.com/schriftlich/homestats
