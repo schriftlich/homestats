@@ -590,6 +590,13 @@ function dialog({ title, body, buttons, wide = false, onOpen }) {
         : '',
     );
     d.onclose = () => resolve(result);
+    // Tipp/Klick neben den Dialog (auf den abgedunkelten Hintergrund) schließt ihn
+    d.onclick = (e) => {
+      if (e.target !== d) return;
+      const r = d.getBoundingClientRect();
+      const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      if (!inside) close(undefined);
+    };
     d._close = close;
     d.showModal();
     onOpen?.(close);
@@ -730,6 +737,7 @@ async function openSearch() {
   });
   const path = await dialog({
     title: 'Suchen', wide: true, body: el('div', {}, input, list),
+    buttons: [{ label: 'Schließen', value: undefined }],
     onOpen: (close) => {
       closeFn = close;
       input.focus();

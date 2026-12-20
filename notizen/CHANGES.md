@@ -1,1 +1,2 @@
-- Seitenbaum: Unterebenen weiter eingerückt und mit Führungslinie, damit erkennbar ist, was wozu gehört
+- Suche hat einen „Schließen“-Knopf
+- Alle Dialoge schließen sich auch per Tipp daneben (wichtig am iPad ohne Esc-Taste)
