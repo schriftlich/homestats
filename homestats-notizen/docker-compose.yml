@@ -11,7 +11,7 @@ services:
 
   web:
     # Wird von .github/workflows/release-notizen.yml beim Release auf Tag + Digest gesetzt.
-    image: ghcr.io/schriftlich/homestats-notizen:0.2.1@sha256:b870a8147d5235fcdd2b7e1efa14772c52c13b0da003946bbfbfea0683d27682
+    image: ghcr.io/schriftlich/homestats-notizen:0.2.2@sha256:17f0a4b94ac6baa6866fd2b65e88cc10b67b78968cb9e7d881a9487bf9aff3b2
     init: true
     restart: on-failure
     stop_grace_period: 10s
