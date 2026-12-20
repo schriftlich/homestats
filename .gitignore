@@ -5,3 +5,5 @@ __pycache__/
 /data-dev/
 app/data/
 *.sqlite3
+notizen/frontend/node_modules/
+notizen/notizen/static/dist/

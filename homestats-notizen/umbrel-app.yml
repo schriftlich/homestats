@@ -1,0 +1,41 @@
+manifestVersion: 1
+id: homestats-notizen
+category: files
+name: Notizen
+version: "0.0.0"
+tagline: Schlankes Notion mit reinen Markdown-Dateien auf deinem Umbrel
+icon: https://raw.githubusercontent.com/schriftlich/homestats/main/homestats-notizen/icon.svg
+description: >-
+  Seiten mit Unterseiten, ein Editor wie in Notion mit Tabellen, Aufgabenlisten
+  und Bildern, Links zwischen Seiten und Volltextsuche. Gespeichert wird alles
+  als normale Markdown-Dateien in einem Ordner deiner Wahl, ohne Datenbank.
+  Die Dateien lassen sich auch mit der Dateien-App, Samba oder Obsidian öffnen.
+
+
+  - Notizen-Ordner frei wählbar (Home oder externe Platte)
+
+  - Aufgabenübersicht mit Fälligkeit und Tagesnotizen
+
+  - Rückverweise: welche Seiten verlinken hierher
+
+  - KI-Zugang per MCP: Notizen lesen, Sprachnotizen einsortieren, Tagesübersichten
+
+
+  Die Oberfläche ist durch die Umbrel-Anmeldung geschützt, der KI-Zugang durch eigene Tokens.
+releaseNotes: ""
+
+developer: schriftlich
+website: https://github.com/schriftlich/homestats
+dependencies: []
+repo: https://github.com/schriftlich/homestats
+support: https://github.com/schriftlich/homestats/issues
+
+port: 8749
+gallery: []
+path: ""
+
+defaultUsername: ""
+defaultPassword: ""
+
+submitter: schriftlich
+submission: https://github.com/schriftlich/homestats

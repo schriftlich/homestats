@@ -1,0 +1,8 @@
+**/__pycache__
+**/*.pyc
+.pytest_cache
+tests
+data
+data-dev
+frontend/node_modules
+notizen/static/dist

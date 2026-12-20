@@ -1,0 +1,184 @@
+# Release-Ablauf für die App „Notizen“:
+#   Normalfall: notizen/VERSION erhöhen, notizen/CHANGES.md anpassen, nach main pushen.
+#   Der Workflow legt dann das Tag notizen-v<VERSION> selbst an (mit CHANGES.md als Notes).
+#   Weiter möglich: Tag notizen-v1.2.3 von Hand pushen oder auf GitHub als Release anlegen.
+#
+# 0. Version bestimmen; existiert das Tag schon, passiert nichts
+# 1. Tests
+# 2. Image nativ für amd64 und arm64 bauen (kein QEMU) und nach ghcr.io pushen
+# 3. Multi-Arch-Manifest erstellen und prüfen
+# 4. Version + Image-Digest in das Umbrel-Paket schreiben und nach main pushen
+#    -> Umbrel sieht das Update erst, wenn das Image wirklich existiert.
+name: Release Notizen
+
+on:
+  push:
+    tags: ["notizen-v*.*.*"]
+    branches: [main]
+    paths: ["notizen/VERSION"]
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/schriftlich/homestats-notizen
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: v
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            V="${GITHUB_REF_NAME#notizen-v}"
+            printf 'version=%s\ntag=%s\nrelease=true\n' "$V" "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          V=$(tr -d ' \r\n' < notizen/VERSION)
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "notizen/VERSION ungültig: $V"; exit 1; }
+          T="notizen-v$V"
+          printf 'version=%s\ntag=%s\n' "$V" "$T" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/$T" >/dev/null; then
+            echo "$T gibt es schon – kein neues Release."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          { printf 'Notizen %s\n\n' "$V"; cat notizen/CHANGES.md; } > /tmp/msg.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$T" -F /tmp/msg.txt "$GITHUB_SHA"
+          git push origin "refs/tags/$T"
+          echo "release=true" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -r notizen/requirements-dev.txt
+      - run: python -m pytest -q
+        working-directory: notizen
+
+  build:
+    needs: [version, test]
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.version.outputs.tag }}
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Version bestimmen
+        run: echo "VERSION=${{ needs.version.outputs.version }}" >> "$GITHUB_ENV"
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: notizen
+          platforms: ${{ matrix.platform }}
+          build-args: VERSION=${{ env.VERSION }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ env.VERSION }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          provenance: false
+      - name: Digest merken
+        run: |
+          mkdir -p /tmp/digests
+          touch "/tmp/digests/${DIGEST#sha256:}"
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.runner }}
+          path: /tmp/digests/*
+          retention-days: 1
+
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - name: Tag merken
+        run: echo "TAG=${{ needs.version.outputs.tag }}" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digest-*
+          merge-multiple: true
+          path: /tmp/digests
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Multi-Arch-Manifest erstellen
+        working-directory: /tmp/digests
+        run: |
+          VERSION="${TAG#notizen-v}"
+          docker buildx imagetools create -t "$IMAGE:$VERSION" $(printf "$IMAGE@sha256:%s " *)
+          docker buildx imagetools inspect "$IMAGE:$VERSION"
+          PLATFORMS=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r '.manifests[].platform | .os + "/" + .architecture' | sort | tr '\n' ' ')
+          echo "Plattformen: $PLATFORMS"
+          [ "$PLATFORMS" = "linux/amd64 linux/arm64 " ] || { echo "Plattformen unvollständig"; exit 1; }
+          DIGEST=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "IMAGE_REF=$IMAGE:$VERSION@$DIGEST" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Umbrel-Paket aktualisieren
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          : > /tmp/notes.txt
+          if [ "$(git cat-file -t "$TAG")" = "tag" ]; then
+            # Annotierter Tag (git tag -a): Nachricht = Release Notes
+            git for-each-ref "refs/tags/$TAG" --format='%(contents:body)' > /tmp/notes.txt
+            [ -s /tmp/notes.txt ] || git for-each-ref "refs/tags/$TAG" --format='%(contents:subject)' > /tmp/notes.txt
+          else
+            # Tag über "Draft a new release" auf GitHub: Text des Releases nehmen
+            gh release view "$TAG" --json body --jq .body > /tmp/notes.txt 2>/dev/null || true
+          fi
+          cat /tmp/notes.txt
+          BUMP_APP=homestats-notizen BUMP_IMAGE="$IMAGE" python3 .github/scripts/bump.py "$VERSION" "$IMAGE_REF" /tmp/notes.txt
+          git diff
+      - name: Nach main pushen
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add homestats-notizen
+          git commit -m "Notizen $VERSION: Umbrel-Paket auf $IMAGE_REF"
+          git push origin HEAD:main

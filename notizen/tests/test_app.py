@@ -1,0 +1,92 @@
+import importlib
+
+import pytest
+from fastapi.testclient import TestClient
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOTIZEN_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("NOTIZEN_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("NOTIZEN_EXTERNAL", str(tmp_path / "external"))
+    (tmp_path / "home").mkdir()
+    (tmp_path / "external").mkdir()
+    from notizen import config, main
+    importlib.reload(config)
+    importlib.reload(main)
+    c = TestClient(main.app)
+    c.tmp = tmp_path
+    return c
+
+
+def test_default_folder_created(client):
+    s = client.get("/api/state").json()
+    assert s["notes_dir"] == "Home/Documents/Notizen" and s["fehler"] is None
+    assert (client.tmp / "home/Documents/Notizen").is_dir()
+
+
+def test_page_roundtrip_and_conflict(client):
+    path = client.post("/api/page", json={"title": "Haus"}).json()["path"]
+    p = client.get("/api/page", params={"path": path}).json()
+    r = client.put("/api/page", json={"path": path, "content": "Hallo", "base_mtime": p["mtime"]})
+    assert r.status_code == 200
+    r2 = client.put("/api/page", json={"path": path, "content": "Alt", "base_mtime": p["mtime"]})
+    assert r2.status_code == 409 and r2.json()["content"] == "Hallo"
+    assert client.get("/api/tree").json()["tree"][0]["page"] == "Haus.md"
+    assert client.get("/api/page", params={"path": "../x.md"}).status_code == 400
+
+
+def test_upload_and_serve(client):
+    client.post("/api/page", json={"title": "A"})
+    href = client.post("/api/upload", data={"page": "A.md"}, files={"file": ("foto.jpg", b"jpg", "image/jpeg")}).json()["href"]
+    assert client.get("/files/" + href).content == b"jpg"
+    assert client.get("/files/../../data/settings.json").status_code in (400, 404)
+
+
+def test_settings_switch_and_move(client):
+    client.post("/api/page", json={"title": "A"})
+    r = client.post("/api/settings", json={"notes_dir": "Home/Neu", "mode": "move"}).json()
+    assert r["moved"] == 1 and (client.tmp / "home/Neu/A.md").exists()
+    assert client.post("/api/settings", json={"notes_dir": "Extern/T5/Notizen"}).status_code == 503
+    assert client.post("/api/settings", json={"notes_dir": "Home/../etc"}).status_code == 503
+    (client.tmp / "external/T5").mkdir()
+    assert client.post("/api/settings", json={"notes_dir": "Extern/T5/Notizen"}).status_code == 200
+    assert client.get("/api/tree").json()["tree"] == []
+    assert client.get("/api/folders", params={"path": "Extern"}).json()["folders"] == ["T5"]
+
+
+def rpc(client, token, method, params=None, id=1, headers=None):
+    h = {"Authorization": f"Bearer {token}"} | (headers or {})
+    return client.post("/mcp", json={"jsonrpc": "2.0", "id": id, "method": method, "params": params or {}}, headers=h)
+
+
+def call(client, token, name, **args):
+    r = rpc(client, token, "tools/call", {"name": name, "arguments": args}).json()["result"]
+    return r
+
+
+def test_mcp(client):
+    assert rpc(client, "falsch", "tools/list").status_code == 401
+    token = client.post("/api/tokens", json={"name": "Claude"}).json()["token"]
+    assert rpc(client, token, "tools/list", headers={"Origin": "http://evil"}).status_code == 403
+    init = rpc(client, token, "initialize", {"protocolVersion": "2025-06-18"}).json()["result"]
+    assert init["serverInfo"]["name"] == "notizen"
+    names = {t["name"] for t in rpc(client, token, "tools/list").json()["result"]["tools"]}
+    assert {"ueberblick", "aufgaben", "notiz_erfassen", "seite_anlegen"} <= names
+
+    call(client, token, "notiz_erfassen", text="Milch kaufen")
+    p = call(client, token, "seite_anlegen", titel="Einkauf", inhalt="- [ ] Milch 📅 2000-01-01\n")["structuredContent"]["pfad"]
+    a = call(client, token, "aufgaben", faellig_bis="2026-12-31")["structuredContent"]
+    assert a["aufgaben"][0]["ueberfaellig"] is True
+    call(client, token, "aufgabe_abhaken", pfad=p, zeile=1, text="Milch 📅 2000-01-01")
+    assert call(client, token, "aufgaben")["structuredContent"]["anzahl"] == 0
+    ueber = call(client, token, "ueberblick")["structuredContent"]
+    assert "Eingang.md" in ueber["seitenbaum"]
+    err = call(client, token, "seite_lesen", pfad="gibtsnicht.md")
+    assert err["isError"] is True
+    tn = call(client, token, "tagesnotiz", datum="2026-12-20", text="- [ ] Anrufen")["structuredContent"]
+    assert "Anrufen" in tn["inhalt"]
+    assert rpc(client, token, "notifications/initialized", id=None).status_code == 202
+    tid = client.get("/api/tokens").json()["tokens"][0]["id"]
+    client.delete(f"/api/tokens/{tid}")
+    assert rpc(client, token, "tools/list").status_code == 401

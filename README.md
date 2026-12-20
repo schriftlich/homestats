@@ -1,6 +1,6 @@
 # HomeStats – eigene Apps für Umbrel
 
-Dieses Repo ist ein **Umbrel Community App Store** mit sechs Apps:
+Dieses Repo ist ein **Umbrel Community App Store** mit sieben Apps:
 
 - **Zählerstände** – Zählerstände für Gas, Wasser und Strom erfassen und auswerten: Verbrauch pro Monat, Kosten, Vorjahresvergleich und eine Hochrechnung gegen deine Abschläge (Nachzahlung oder Guthaben).
 - **Gemeindeverzeichnis** – Haushalte und Personen der Gemeinde pflegen, Mitgliederliste als PDF. Siehe [Gemeindeverzeichnis](#gemeindeverzeichnis).
@@ -8,6 +8,7 @@ Dieses Repo ist ein **Umbrel Community App Store** mit sechs Apps:
 - **MP3-Tagger** – MeTube-Downloads sauber taggen und in Navidrome bzw. Audiobookshelf einsortieren. Siehe [MP3-Tagger](#mp3-tagger).
 - **Tagesform** – Suunto-Daten (Schlaf, Erholung, Aktivität, Training) für mehrere Personen, mit Zugang für KI-Assistenten per MCP. Siehe [Tagesform](#tagesform).
 - **Edelmetall** – Münzen und Barren mit Kaufpreis, Live-Kurs, Wertentwicklung, realistischem Verkaufswert und Steuerfrist. Siehe [Edelmetall](#edelmetall).
+- **Notizen** – schlankes Notion mit reinen Markdown-Dateien: Seitenbaum, Editor mit Tabellen und Aufgaben, Links, Suche, KI-Zugang per MCP. Siehe [Notizen](#notizen).
 
 ```
 umbrel-app-store.yml              Store-ID "homestats"
@@ -23,6 +24,8 @@ homestats-tagesform/                Umbrel-Paket Tagesform
 tagesform/                          Quellcode Tagesform (Go, SQLite) + Dockerfile
 homestats-edelmetall/             Umbrel-Paket Edelmetall
 edelmetall/                       Quellcode Edelmetall (FastAPI, SQLite, Chart.js) + Dockerfile
+homestats-notizen/                Umbrel-Paket Notizen
+notizen/                          Quellcode Notizen (FastAPI, Markdown-Dateien, Milkdown-Editor) + Dockerfile
 .github/workflows/                CI (Tests) und Releases (Multi-Arch-Images nach ghcr.io)
 docker-compose.dev.yml            Zählerstände lokal starten mit Beispieldaten
 ```
@@ -206,3 +209,31 @@ Bestand an Gold-, Silber-, Platin- und Palladiummünzen bzw. -barren mit Kaufpre
 - Lokal testen: `cd edelmetall && pip install -r requirements-dev.txt && python -m pytest -q`
 - Lokal starten: `DB_PATH=./data-dev/edelmetall.db uvicorn edelmetall.main:app --reload`
 - Release: `edelmetall/VERSION` erhöhen, `edelmetall/CHANGES.md` füllen, nach `main` pushen (wie bei Tagesform). Beim ersten Release das Package `homestats-edelmetall` auf GitHub öffentlich stellen.
+
+## Notizen
+
+Schlankes Notion auf dem Umbrel: Seiten mit Unterseiten, Editor mit Tabellen, Aufgabenlisten und Bildern, Links zwischen Seiten. Gespeichert wird **nur** als normale Markdown-Dateien, ohne Datenbank.
+
+- **Ordner:** Standard ist `Home/Documents/Notizen`, in der Dateien-App also *Home → Documents → Notizen*. Unter *Einstellungen → Notizen-Ordner* lässt sich jeder Ordner in Home oder auf einer externen Platte wählen (`Extern/T5/Notizen`). Beim Wechsel: **Nur umschalten** (alte Dateien bleiben liegen) oder **Notizen mitnehmen** (alles wird in den neuen, leeren Ordner verschoben). Die Einstellung liegt in `~/umbrel/app-data/homestats-notizen/data/settings/settings.json`.
+- **Aufbau:** Eine Seite ist eine `.md`-Datei, der Titel ist der Dateiname. Unterseiten von `Projekte.md` liegen im Ordner `Projekte/`. Bilder landen in `_anhänge/`. Gelöschte Seiten wandern nach `.papierkorb/<Datum>/`.
+- **Links** sind normale relative Markdown-Links (`[Haus](Projekte/Haus.md)`), damit auch Obsidian & Co. sie verstehen. Im Editor `[[` tippen oder `/` → *Link zu Seite*. Beim Umbenennen und Verschieben passt die App alle Links an. Unter jeder Seite steht, welche Seiten hierher verlinken.
+- **Aufgaben:** `- [ ] Text`, Fälligkeit mit `📅 2026-12-24` oder `@2026-12-24` am Ende. *Aufgaben* in der Seitenleiste sammelt alle offenen Aufgaben (überfällig, heute, demnächst, ohne Datum).
+- **Tagesnotiz:** *Heute* legt `Journal/<Jahr>/<Datum>.md` an.
+- **Änderungen von außen:** Wird eine Datei woanders geändert (Dateien-App, KI, zweites Gerät), lädt die App sie beim Zurückkehren neu. Kollidiert das mit eigenen ungespeicherten Änderungen, fragt sie nach, statt zu überschreiben.
+- **Rechte:** Die App läuft als root (wie der MP3-Tagger), damit sie auch auf externen Platten schreiben kann. Neue Dateien bekommen den Besitzer des Ordners darüber.
+
+**KI-Zugang (MCP):** *Einstellungen → KI-Zugang → Neuer Zugang* erzeugt einen Token. Adresse `http://umbrel.local:8749/mcp`, Header `Authorization: Bearer …`. Die Adresse ist von der Umbrel-Anmeldung ausgenommen (`PROXY_AUTH_WHITELIST`), dafür gilt nur der Token. Im LAN unverschlüsselt, von außen nur über VPN/Tailscale. Werkzeuge:
+
+| Werkzeug | Zweck |
+| --- | --- |
+| `ueberblick` | Seitenbaum, Eingangsseite, Schreibregeln – zuerst aufrufen |
+| `suchen`, `seite_lesen` | Volltextsuche, Seite mit Unterseiten und Rückverweisen |
+| `aufgaben` | Offene Aufgaben, mit `faellig_bis` = heute als Tagesübersicht |
+| `notiz_erfassen` | Schnellnotiz mit Uhrzeit an die Eingangsseite (`Eingang.md`) |
+| `tagesnotiz` | Tagesnotiz lesen oder ergänzen |
+| `seite_anlegen`, `an_seite_anhaengen`, `seite_schreiben` | Seiten anlegen und ändern |
+| `aufgabe_abhaken`, `seite_verschieben`, `seite_umbenennen`, `seite_loeschen` | Einsortieren und Aufräumen |
+
+- Lokal testen: `cd notizen && pip install -r requirements-dev.txt && python -m pytest -q`
+- Lokal starten: `cd notizen/frontend && npm ci && npm run build`, dann in `notizen/`: `NOTIZEN_DATA_DIR=./data-dev NOTIZEN_HOME=./data-dev/home NOTIZEN_EXTERNAL=./data-dev/extern uvicorn notizen.main:app --reload` (Editor-Entwicklung mit Hot Reload: zusätzlich `npm run dev -- --port 5173` im Ordner `frontend`).
+- Release: `notizen/VERSION` erhöhen, `notizen/CHANGES.md` füllen, nach `main` pushen (wie bei Tagesform). Beim ersten Release das Package `homestats-notizen` auf GitHub öffentlich stellen.

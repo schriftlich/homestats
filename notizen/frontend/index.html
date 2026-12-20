@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Notizen</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+</head>
+<body>
+  <div id="app">
+    <aside id="sidebar">
+      <div class="brand"><img src="icon.svg" alt=""><span>Notizen</span></div>
+      <button class="side-btn" id="search-btn" type="button"><span class="ic">⌕</span>Suchen<kbd>Strg K</kbd></button>
+      <button class="side-btn" id="today-btn" type="button"><span class="ic">◷</span>Heute</button>
+      <button class="side-btn" id="tasks-btn" type="button"><span class="ic">☑</span>Aufgaben</button>
+      <div class="side-label" id="root-drop">Seiten<button id="new-root" type="button" title="Neue Seite">+</button></div>
+      <nav id="tree" aria-label="Seiten"></nav>
+      <button class="side-btn" id="settings-btn" type="button"><span class="ic">⚙</span>Einstellungen</button>
+    </aside>
+    <div id="backdrop"></div>
+    <main id="main">
+      <header class="topbar">
+        <button id="menu-btn" type="button" aria-label="Seitenleiste">☰</button>
+        <nav id="crumbs"></nav>
+        <span id="status" aria-live="polite"></span>
+        <button id="page-menu-btn" type="button" aria-label="Seitenmenü" hidden>⋯</button>
+      </header>
+      <div id="banner" hidden></div>
+      <article id="page" hidden>
+        <input id="title" autocomplete="off" spellcheck="false" aria-label="Titel">
+        <div id="editor"></div>
+        <section id="backlinks" hidden></section>
+      </article>
+      <section id="view" hidden></section>
+    </main>
+  </div>
+  <div id="menu" class="popup" hidden></div>
+  <dialog id="dlg"></dialog>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
