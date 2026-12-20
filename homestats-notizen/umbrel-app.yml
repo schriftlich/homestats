@@ -2,7 +2,7 @@ manifestVersion: 1
 id: homestats-notizen
 category: files
 name: Notizen
-version: "0.1.0"
+version: "0.1.1"
 tagline: Schlankes Notion mit reinen Markdown-Dateien auf deinem Umbrel
 icon: https://raw.githubusercontent.com/schriftlich/homestats/main/homestats-notizen/icon.svg
 description: >-
@@ -23,16 +23,13 @@ description: >-
 
   Die Oberfläche ist durch die Umbrel-Anmeldung geschützt, der KI-Zugang durch eigene Tokens.
 releaseNotes: >-
-  - Erste Version: Seitenbaum mit Unterseiten, Editor mit Tabellen, Aufgabenlisten und Bildern, Links zwischen Seiten samt Rückverweisen
+  - Ordner im Seitenbaum lassen sich wieder zuklappen, auch über der gerade geöffneten Seite
 
 
-  - Volltextsuche (Strg K), Aufgabenübersicht mit Fälligkeit, Tagesnotizen
+  - Ordnerzeilen ohne Rahmen
 
 
-  - Notizen-Ordner frei wählbar (Home oder externe Platte), beim Wechsel umschalten oder mitnehmen
-
-
-  - KI-Zugang per MCP: Notizen lesen, anlegen, einsortieren, Aufgaben abfragen und abhaken
+  - Ordnerauswahl in den Einstellungen zeigt den Pfad wieder richtig an
 
 developer: schriftlich
 website: https://github.com/schriftlich/homestats
