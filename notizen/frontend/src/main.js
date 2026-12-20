@@ -1,6 +1,7 @@
 import './style.css';
 import { api, ApiError } from './api.js';
 import { createEditor } from './editor.js';
+import * as fm from './frontmatter.js';
 import { ancestors, encodePath, isExternal, relHref, resolveHref, titleOf } from './paths.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -204,7 +205,14 @@ async function openPage(path, { keepScroll = false } = {}) {
     for (const a of ancestors(page.path)) state.expanded.add(a);
     saveExpanded();
   }
-  state.page = { path: page.path, mtime: page.mtime, saved: page.content };
+  const parts = fm.split(page.content);
+  state.page = {
+    path: page.path, mtime: page.mtime, saved: page.content,
+    head: parts.raw, // Eigenschaften (YAML) unverändert übernehmen
+    body: parts.body, // Originaltext, solange im Editor nichts geändert wurde
+    lead: parts.body.match(/^\s*/)[0],
+    bodyEdited: false,
+  };
   state.dirty = false;
   $('#view').hidden = true;
   $('#page').hidden = false;
@@ -213,7 +221,8 @@ async function openPage(path, { keepScroll = false } = {}) {
   document.title = page.title + ' – Notizen';
   renderCrumbs(page.path);
   renderBacklinks(page.backlinks);
-  await mountEditor(page.content);
+  renderProps();
+  await mountEditor(parts.body);
   $('#main').scrollTop = scroll;
   setStatus('');
 }
@@ -228,6 +237,7 @@ async function mountEditor(content) {
   host.replaceChildren();
   state.editor = await createEditor(host, content, {
     onChange: () => {
+      if (state.page) state.page.bodyEdited = true;
       state.dirty = true;
       setStatus('Ungespeichert', 'leise');
       clearTimeout(state.saveTimer);
@@ -278,7 +288,12 @@ async function save() {
     return save();
   }
   const page = state.page;
-  const content = state.editor.getMarkdown();
+  let body = page.body;
+  if (page.bodyEdited) {
+    body = state.editor.getMarkdown();
+    if (page.lead && !/^\s/.test(body)) body = page.lead + body;
+  }
+  const content = page.head + body;
   state.dirty = false;
   if (content === page.saved) {
     setStatus('');
@@ -471,8 +486,52 @@ async function deletePage(path) {
   }
 }
 
+// --- Eigenschaften (YAML-Frontmatter) --------------------------------------------------
+
+function scheduleSave() {
+  state.dirty = true;
+  setStatus('Ungespeichert', 'leise');
+  clearTimeout(state.saveTimer);
+  state.saveTimer = setTimeout(() => save().catch(fail), 800);
+}
+
+function renderProps(editing = false) {
+  const box = $('#props');
+  const page = state.page;
+  const yaml = page ? fm.split(page.head).yaml : null;
+  box.hidden = !page || (yaml === null && !editing);
+  if (box.hidden) return box.replaceChildren();
+  if (editing) {
+    const ta = el('textarea', { spellcheck: 'false', rows: Math.max(3, (yaml || '').split('\n').length + 1) });
+    ta.value = yaml || '';
+    ta.addEventListener('input', () => {
+      page.head = fm.build(ta.value);
+      scheduleSave();
+    });
+    box.replaceChildren(
+      ta,
+      el('div', { class: 'props-fuss' },
+        el('small', { class: 'leise' }, 'YAML, eine Eigenschaft pro Zeile, z. B. „status: offen“'),
+        el('button', { type: 'button', onclick: () => renderProps(false) }, 'Fertig')),
+    );
+    ta.focus();
+    return;
+  }
+  const props = fm.parse(yaml);
+  box.replaceChildren(
+    el('dl', {}, props.map((p) => [
+      el('dt', {}, p.key),
+      el('dd', {}, p.values.length ? p.values.map((v) => el('span', { class: 'wert' }, v)) : el('span', { class: 'leer' }, '–')),
+    ])),
+    el('button', { type: 'button', class: 'props-edit', title: 'Eigenschaften bearbeiten', onclick: () => renderProps(true) }, 'Bearbeiten'),
+  );
+}
+
 function pageMenu(path, anchor) {
   showMenu(anchor, [
+    ...(state.page?.path === path && !state.page.head
+      ? [{ label: 'Eigenschaften hinzufügen', run: () => renderProps(true) }]
+      : []),
     { label: 'Unterseite anlegen', run: () => newPage(path) },
     { label: 'Umbenennen', run: async () => {
         if (state.page?.path !== path) go(path);

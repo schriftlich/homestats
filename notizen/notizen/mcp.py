@@ -111,6 +111,8 @@ def call(name: str, args: dict) -> dict:
                 "faelligkeit": "📅 JJJJ-MM-TT am Ende der Aufgabe",
                 "link": "[Titel](relativer/Pfad.md), relativ zur Seite, Leerzeichen als %20",
                 "unterseiten": "Unterseiten von „A.md“ liegen im Ordner „A/“",
+                "eigenschaften": "Optional als YAML-Frontmatter am Seitenanfang (---\\nstatus: offen\\n---), wie in Obsidian. "
+                                 "Beim Ändern einer Seite den Kopf vollständig erhalten.",
             },
             "seitenbaum": "\n".join(_tree_text(vault.tree(root))),
         }

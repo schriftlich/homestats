@@ -1,3 +1,2 @@
-- Ordner im Seitenbaum lassen sich wieder zuklappen, auch über der gerade geöffneten Seite
-- Ordnerzeilen ohne Rahmen
-- Ordnerauswahl in den Einstellungen zeigt den Pfad wieder richtig an
+- Eigenschaften (YAML-Frontmatter wie in Obsidian) werden als kompakter Block unter dem Titel angezeigt statt als Text im Editor
+- Eigenschaften bearbeiten über „Bearbeiten“, neue über ⋯ → Eigenschaften hinzufügen; der YAML-Kopf bleibt beim Speichern unverändert erhalten
