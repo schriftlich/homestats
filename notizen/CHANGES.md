@@ -1,2 +1,1 @@
-- Eigenschaften (YAML-Frontmatter wie in Obsidian) werden als kompakter Block unter dem Titel angezeigt statt als Text im Editor
-- Eigenschaften bearbeiten über „Bearbeiten“, neue über ⋯ → Eigenschaften hinzufügen; der YAML-Kopf bleibt beim Speichern unverändert erhalten
+- Seitenbaum: Unterebenen weiter eingerückt und mit Führungslinie, damit erkennbar ist, was wozu gehört

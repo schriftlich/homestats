@@ -96,7 +96,7 @@ function renderTree() {
 }
 
 function renderNodes(nodes, depth, current) {
-  const ul = el('ul', { role: depth ? 'group' : 'tree' });
+  const ul = el('ul', { role: depth ? 'group' : 'tree', style: `--tiefe:${depth}` });
   for (const n of nodes) {
     const key = n.dir || n.page;
     const open = state.expanded.has(n.dir);

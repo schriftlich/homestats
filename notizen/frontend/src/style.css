@@ -77,10 +77,17 @@ kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--linie); border
 .side-label button:hover { background: var(--hover); color: var(--text); }
 #tree { flex: 1; overflow: auto; padding-bottom: 12px; }
 #tree ul { list-style: none; margin: 0; padding: 0; }
+/* Führungslinie unter dem aufgeklappten Eintrag, auf Höhe seines Pfeils */
+#tree ul[role=group] { position: relative; }
+#tree ul[role=group]::before {
+  content: ''; position: absolute; top: 2px; bottom: 6px;
+  left: calc(14px + (var(--tiefe) - 1) * 20px);
+  border-left: 1px solid var(--linie);
+}
 #tree .leer { color: var(--leise); padding: 4px 10px; font-size: 13.5px; }
 .row {
   display: flex; align-items: center; gap: 2px;
-  padding: 3px 4px 3px calc(4px + var(--tiefe) * 14px);
+  padding: 3px 4px 3px calc(4px + var(--tiefe) * 20px);
   border-radius: 6px; cursor: pointer; user-select: none; min-height: 30px;
 }
 .row:hover { background: var(--hover); }
