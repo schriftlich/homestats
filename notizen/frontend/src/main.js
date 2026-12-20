@@ -12,7 +12,7 @@ const el = (tag, attrs = {}, ...children) => {
     else if (v === true) e.setAttribute(k, '');
     else if (v !== false && v != null) e.setAttribute(k, v);
   }
-  for (const c of children.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(c));
+  for (const c of children.flat(Infinity)) if (c != null) e.append(c.nodeType ? c : document.createTextNode(c));
   return e;
 };
 
@@ -89,7 +89,6 @@ let dragPath = null;
 
 function renderTree() {
   const current = state.page?.path;
-  if (current) for (const a of ancestors(current)) state.expanded.add(a);
   const nav = $('#tree');
   nav.replaceChildren(renderNodes(state.tree, 0, current));
   if (!state.tree.length) nav.append(el('p', { class: 'leer' }, 'Noch keine Seiten.'));
@@ -200,6 +199,11 @@ async function openPage(path, { keepScroll = false } = {}) {
     throw e;
   }
   const scroll = keepScroll ? $('#main').scrollTop : 0;
+  if (state.page?.path !== page.path) {
+    // Beim Öffnen einer anderen Seite die Ordner darüber einmal aufklappen
+    for (const a of ancestors(page.path)) state.expanded.add(a);
+    saveExpanded();
+  }
   state.page = { path: page.path, mtime: page.mtime, saved: page.content };
   state.dirty = false;
   $('#view').hidden = true;
@@ -788,7 +792,7 @@ async function openSettings() {
   const s = await api.state();
   let chosen = s.notes_dir;
   const ordnerText = el('code', {}, chosen);
-  const browser = el('div', { class: 'ordner', hidden: true });
+  const browser = el('div', { class: 'ordnerwahl', hidden: true });
   const modeBox = el('div', { class: 'modus', hidden: true },
     el('label', {}, el('input', { type: 'radio', name: 'modus', value: 'switch', checked: true }),
       el('span', {}, el('strong', {}, 'Nur umschalten'), el('small', {}, 'Die App zeigt den neuen Ordner. Die bisherigen Notizen bleiben, wo sie sind.'))),

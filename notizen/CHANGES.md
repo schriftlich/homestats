@@ -1,4 +1,3 @@
-- Erste Version: Seitenbaum mit Unterseiten, Editor mit Tabellen, Aufgabenlisten und Bildern, Links zwischen Seiten samt Rückverweisen
-- Volltextsuche (Strg K), Aufgabenübersicht mit Fälligkeit, Tagesnotizen
-- Notizen-Ordner frei wählbar (Home oder externe Platte), beim Wechsel umschalten oder mitnehmen
-- KI-Zugang per MCP: Notizen lesen, anlegen, einsortieren, Aufgaben abfragen und abhaken
+- Ordner im Seitenbaum lassen sich wieder zuklappen, auch über der gerade geöffneten Seite
+- Ordnerzeilen ohne Rahmen
+- Ordnerauswahl in den Einstellungen zeigt den Pfad wieder richtig an

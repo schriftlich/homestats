@@ -212,11 +212,11 @@ dialog label input { margin-top: 4px; }
 .zeile { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .zeile input { flex: 1; min-width: 160px; }
 .einstellungen code { background: var(--hover); padding: 2px 6px; border-radius: 5px; word-break: break-all; }
-.ordner { border: 1px solid var(--linie); border-radius: 10px; padding: 10px; margin-top: 10px; }
-.ordner .pfad { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; margin-bottom: 6px; }
-.ordner .pfad button, .ordner ul button { border: 0; background: none; cursor: pointer; padding: 3px 6px; border-radius: 6px; }
-.ordner .pfad button:hover, .ordner ul button:hover { background: var(--hover); }
-.ordner ul { list-style: none; margin: 0 0 10px; padding: 0; max-height: 220px; overflow: auto; }
+.ordnerwahl { border: 1px solid var(--linie); border-radius: 10px; padding: 10px; margin-top: 10px; }
+.ordnerwahl .pfad { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; margin-bottom: 6px; }
+.ordnerwahl .pfad button, .ordnerwahl ul button { border: 0; background: none; cursor: pointer; padding: 3px 6px; border-radius: 6px; }
+.ordnerwahl .pfad button:hover, .ordnerwahl ul button:hover { background: var(--hover); }
+.ordnerwahl ul { list-style: none; margin: 0 0 10px; padding: 0; max-height: 220px; overflow: auto; }
 .modus label { display: flex; gap: 10px; align-items: flex-start; margin-top: 10px; cursor: pointer; }
 .modus span { display: flex; flex-direction: column; }
 .modus small { color: var(--leise); }
