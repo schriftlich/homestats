@@ -2,7 +2,7 @@ manifestVersion: 1
 id: homestats-notizen
 category: files
 name: Notizen
-version: "0.1.1"
+version: "0.2.0"
 tagline: Schlankes Notion mit reinen Markdown-Dateien auf deinem Umbrel
 icon: https://raw.githubusercontent.com/schriftlich/homestats/main/homestats-notizen/icon.svg
 description: >-
@@ -23,13 +23,10 @@ description: >-
 
   Die Oberfläche ist durch die Umbrel-Anmeldung geschützt, der KI-Zugang durch eigene Tokens.
 releaseNotes: >-
-  - Ordner im Seitenbaum lassen sich wieder zuklappen, auch über der gerade geöffneten Seite
+  - Eigenschaften (YAML-Frontmatter wie in Obsidian) werden als kompakter Block unter dem Titel angezeigt statt als Text im Editor
 
 
-  - Ordnerzeilen ohne Rahmen
-
-
-  - Ordnerauswahl in den Einstellungen zeigt den Pfad wieder richtig an
+  - Eigenschaften bearbeiten über „Bearbeiten“, neue über ⋯ → Eigenschaften hinzufügen; der YAML-Kopf bleibt beim Speichern unverändert erhalten
 
 developer: schriftlich
 website: https://github.com/schriftlich/homestats
