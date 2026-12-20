@@ -5,6 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Notizen</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#fbfaf7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#191815" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Notizen">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
 </head>
 <body>
   <div id="app">
@@ -13,9 +21,22 @@
       <button class="side-btn" id="search-btn" type="button"><span class="ic">⌕</span>Suchen<kbd>Strg K</kbd></button>
       <button class="side-btn" id="today-btn" type="button"><span class="ic">◷</span>Heute</button>
       <button class="side-btn" id="tasks-btn" type="button"><span class="ic">☑</span>Aufgaben</button>
-      <div class="side-label" id="root-drop">Seiten<button id="new-root" type="button" title="Neue Seite">+</button></div>
-      <nav id="tree" aria-label="Seiten"></nav>
+      <button class="side-btn" id="capture-btn" type="button"><span class="ic">✎</span>Schnellnotiz</button>
+      <div id="side-scroll">
+        <div id="favs-wrap" hidden>
+          <div class="side-label">Favoriten</div>
+          <ul id="favs"></ul>
+        </div>
+        <div class="side-label" id="root-drop">Seiten<button id="new-root" type="button" title="Neue Seite">+</button></div>
+        <nav id="tree" aria-label="Seiten"></nav>
+        <details id="tags-wrap" hidden>
+          <summary class="side-label">Schlagwörter</summary>
+          <div id="tags"></div>
+        </details>
+      </div>
+      <button class="side-btn" id="trash-btn" type="button"><span class="ic">🗑</span>Papierkorb</button>
       <button class="side-btn" id="settings-btn" type="button"><span class="ic">⚙</span>Einstellungen</button>
+      <div id="resizer" title="Breite ändern"></div>
     </aside>
     <div id="backdrop"></div>
     <main id="main">
@@ -23,15 +44,18 @@
         <button id="menu-btn" type="button" aria-label="Seitenleiste">☰</button>
         <nav id="crumbs"></nav>
         <span id="status" aria-live="polite"></span>
+        <button id="fav-btn" type="button" aria-label="Favorit" title="Zu Favoriten" hidden>☆</button>
         <button id="page-menu-btn" type="button" aria-label="Seitenmenü" hidden>⋯</button>
       </header>
       <div id="banner" hidden></div>
       <article id="page" hidden>
         <input id="title" autocomplete="off" spellcheck="false" aria-label="Titel">
         <section id="props" hidden></section>
+        <section id="today-box" hidden></section>
         <div id="editor"></div>
         <section id="backlinks" hidden></section>
       </article>
+      <aside id="outline" hidden></aside>
       <section id="view" hidden></section>
     </main>
   </div>

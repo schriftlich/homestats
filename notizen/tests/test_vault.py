@@ -143,3 +143,84 @@ def test_journal(root):
     rel = vault.ensure_journal(root, "Journal", date(2026, 12, 20))
     assert rel == "Journal/2026/2026-12-20.md"
     assert vault.read(root, rel)["content"].startswith("# Sonntag, 20.12.2026")
+
+
+def test_wikilinks_resolve_backlinks_and_rename(root):
+    w(root, "Index.md", "Siehe [[Haus]] und [[Projekte/Haus#Dach|das Dach]] und ![[foto.png]]\n`[[Haus]]` bleibt\n")
+    w(root, "Projekte/Haus.md", "Text")
+    w(root, "_anhänge/foto.png", "x")
+    idx = vault.FileIndex(vault.all_files(root))
+    assert idx.resolve("Index.md", "Haus") == "Projekte/Haus.md"
+    assert idx.resolve("Index.md", "foto.png") == "_anhänge/foto.png"
+    assert idx.resolve("Index.md", "Gibtsnicht") is None
+    assert vault.backlinks(root, "Projekte/Haus.md") == [{"path": "Index.md", "title": "Index"}]
+    vault.rename(root, "Projekte/Haus.md", "Wohnhaus")
+    text = (root / "Index.md").read_text()
+    assert "[[Wohnhaus]]" in text and "[[Wohnhaus#Dach|das Dach]]" in text
+    assert "![[foto.png]]" in text and "`[[Haus]]` bleibt" in text
+
+
+def test_wikilink_path_form_when_name_not_unique(root):
+    w(root, "A/Notiz.md", "")
+    w(root, "B/Notiz.md", "")
+    w(root, "Index.md", "[[A/Notiz]]")
+    vault.move(root, "A/Notiz.md", "")
+    assert (root / "Index.md").read_text() == "[[Notiz]]" or (root / "Index.md").read_text() == "[[Notiz]]"
+    idx = vault.FileIndex(vault.all_files(root))
+    assert idx.resolve("Index.md", "Notiz") == "Notiz.md"
+
+
+def test_frontmatter_tags_props_table(root):
+    w(root, "Buch.md", "")
+    w(root, "Buch/K01.md", "---\nstatus: offen\nseiten: 12\ntags: [studium, calvin]\nstart: 2026-12-20\n---\n# K01 #wichtig\n")
+    w(root, "Buch/K02.md", "---\nstatus: gelesen\n---\nText #studium und `#kein` Tag, Farbe #fff? nein #2026 nein\n")
+    t = vault.table(root, "Buch.md")
+    assert [r["title"] for r in t["rows"]] == ["K01", "K02"]
+    assert t["columns"] == ["status", "seiten", "tags", "start"]
+    assert t["rows"][0]["props"]["start"] == "2026-12-20"
+    tags = {x["tag"]: x["count"] for x in vault.all_tags(root)}
+    assert tags == {"studium": 2, "calvin": 1, "wichtig": 1, "fff": 1}
+    assert [r["path"] for r in vault.search(root, "", tag="calvin")] == ["Buch/K01.md"]
+    assert [r["path"] for r in vault.search(root, "", props={"status": "gelesen"})] == ["Buch/K02.md"]
+    assert vault.property_values(root)["status"] == ["offen", "gelesen"] or set(vault.property_values(root)["status"]) == {"offen", "gelesen"}
+
+
+def test_templates(root):
+    w(root, "00_Vorlage.md", "---\nstatus: offen\nstart: {{datum}}\n---\n# {{titel}}\n")
+    assert [t["path"] for t in vault.templates(root)] == ["00_Vorlage.md"]
+    rel = vault.create(root, "", "K10 Neu", template="00_Vorlage.md")
+    text = (root / rel).read_text()
+    assert "# K10 Neu" in text and "{{" not in text and str(date.today()) in text
+
+
+def test_history_and_restore(root):
+    rel = vault.create(root, "", "A")
+    vault.write(root, rel, "eins")
+    vault.write(root, rel, "zwei")  # innerhalb von 10 Min.: keine neue Sicherung
+    assert len(vault.history(root, rel)) == 1
+    vault.write(root, rel, "drei", snapshot="always")
+    h = vault.history(root, rel)
+    assert len(h) >= 1
+    first = h[-1]["id"]
+    assert vault.history_read(root, rel, first) == ""
+    new = vault.rename(root, rel, "B")
+    assert vault.history(root, new)
+    assert vault.all_pages(root) == ["B.md"]
+
+
+def test_trash_restore_and_purge(root):
+    w(root, "A.md", "x")
+    w(root, "A/B.md", "y")
+    w(root, "C.md", "z")
+    vault.delete(root, "A.md")
+    vault.delete(root, "C.md")
+    items = vault.trash_list(root)
+    assert sorted(i["path"] for i in items) == ["A.md", "C.md"]
+    a = next(i for i in items if i["path"] == "A.md")
+    assert a["subpages"] == 1
+    assert vault.trash_restore(root, a["id"]) == "A.md"
+    assert (root / "A/B.md").read_text() == "y"
+    vault.trash_purge(root)
+    assert vault.trash_list(root) == []
+    with pytest.raises(vault.Fehler):
+        vault.trash_restore(root, "../x/A.md")

@@ -2,6 +2,8 @@ import './style.css';
 import { api, ApiError } from './api.js';
 import { createEditor } from './editor.js';
 import * as fm from './frontmatter.js';
+import { renderProps as propsForm } from './props.js';
+import { fromEditor, toEditor, wikiTarget } from './wikilinks.js';
 import { ancestors, encodePath, isExternal, relHref, resolveHref, titleOf } from './paths.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -25,7 +27,9 @@ const state = {
   saving: null,
   saveTimer: null,
   expanded: new Set(JSON.parse(localStorage.getItem('notizen.expanded') || '[]')),
+  recent: JSON.parse(localStorage.getItem('notizen.recent') || '[]'),
   info: null,
+  propValues: null,
 };
 
 // --- Meldungen ------------------------------------------------------------------
@@ -52,7 +56,10 @@ function fail(e) {
 function route() {
   const h = decodeURIComponent(location.hash.slice(1));
   if (h.startsWith('/p/')) return { view: 'page', path: h.slice(3) };
+  if (h.startsWith('/t/')) return { view: 'table', path: h.slice(3) };
+  if (h.startsWith('/tag/')) return { view: 'tag', tag: h.slice(5) };
   if (h === '/aufgaben') return { view: 'tasks' };
+  if (h === '/papierkorb') return { view: 'trash' };
   return { view: 'home' };
 }
 
@@ -66,8 +73,12 @@ async function onRoute() {
   closeSidebar();
   if (r.view === 'page') await openPage(r.path);
   else if (r.view === 'tasks') await showTasks();
+  else if (r.view === 'table') await showTable(r.path);
+  else if (r.view === 'tag') await showTag(r.tag);
+  else if (r.view === 'trash') await showTrash();
   else showHome();
   renderTree();
+  renderSideLists();
 }
 
 // --- Seitenbaum ---------------------------------------------------------------
@@ -83,7 +94,17 @@ async function loadTree() {
     if (!(e instanceof ApiError && e.data.ort)) fail(e);
     state.tree = [];
   }
+  const known = new Set();
+  const walk = (nodes) => nodes.forEach((n) => {
+    if (n.page) known.add(n.page);
+    walk(n.children);
+  });
+  walk(state.tree);
+  state.knownPages = known;
+  state.recent = state.recent.filter((p) => known.has(p));
   renderTree();
+  renderSideLists();
+  loadTags();
 }
 
 let dragPath = null;
@@ -101,8 +122,9 @@ function renderNodes(nodes, depth, current) {
     const key = n.dir || n.page;
     const open = state.expanded.has(n.dir);
     const hasKids = n.children.length > 0;
+    const isCurrent = n.page ? n.page === current : route().view === 'table' && route().path === n.dir;
     const row = el('div', {
-      class: 'row' + (n.page && n.page === current ? ' aktiv' : '') + (n.page ? '' : ' ordner'),
+      class: 'row' + (isCurrent ? ' aktiv' : '') + (n.page ? '' : ' ordner'),
       style: `--tiefe:${depth}`,
       draggable: n.page ? 'true' : 'false',
       title: key,
@@ -136,7 +158,7 @@ function renderNodes(nodes, depth, current) {
     row.append(chevron, label, add, more || '');
     row.addEventListener('click', () => {
       if (n.page) go(n.page);
-      else toggle(n.dir);
+      else location.hash = '/t/' + encodePath(n.dir);
     });
     // Ziehen & Ablegen zum Verschieben
     row.addEventListener('dragstart', (e) => {
@@ -222,7 +244,11 @@ async function openPage(path, { keepScroll = false } = {}) {
   renderCrumbs(page.path);
   renderBacklinks(page.backlinks);
   renderProps();
-  await mountEditor(parts.body);
+  renderFavButton();
+  rememberRecent(page.path);
+  await mountEditor(toEditor(parts.body));
+  renderOutline();
+  renderTodayBox(page.path).catch(() => {});
   $('#main').scrollTop = scroll;
   setStatus('');
 }
@@ -238,17 +264,21 @@ async function mountEditor(content) {
   state.editor = await createEditor(host, content, {
     onChange: () => {
       if (state.page) state.page.bodyEdited = true;
-      state.dirty = true;
-      setStatus('Ungespeichert', 'leise');
-      clearTimeout(state.saveTimer);
-      state.saveTimer = setTimeout(() => save().catch(fail), 800);
+      scheduleSave();
+      scheduleOutline();
     },
     onUpload: async (file) => {
       const { href } = await api.upload(state.page.path, file);
       return href;
     },
     imageUrl: (src) => {
-      const p = state.page && resolveHref(state.page.path, src);
+      if (!state.page) return src;
+      const w = wikiTarget(src);
+      if (w != null) {
+        const from = state.page.path;
+        return api.resolve(w, from).then((r) => (r.path ? 'files/' + encodePath(r.path) : '')).catch(() => '');
+      }
+      const p = resolveHref(state.page.path, src);
       return p ? 'files/' + encodePath(p) : src;
     },
     pickLink: () => pickPageLink(),
@@ -290,7 +320,7 @@ async function save() {
   const page = state.page;
   let body = page.body;
   if (page.bodyEdited) {
-    body = state.editor.getMarkdown();
+    body = fromEditor(state.editor.getMarkdown());
     if (page.lead && !/^\s/.test(body)) body = page.lead + body;
   }
   const content = page.head + body;
@@ -377,6 +407,12 @@ $('#editor').addEventListener('click', (e) => {
   const a = e.target.closest('a[href]');
   if (!a || !state.page) return;
   const href = a.getAttribute('href');
+  const wiki = wikiTarget(href);
+  if (wiki != null) {
+    e.preventDefault();
+    openWiki(wiki);
+    return;
+  }
   if (isExternal(href)) {
     if (e.ctrlKey || e.metaKey) window.open(href, '_blank', 'noopener');
     return;
@@ -387,6 +423,32 @@ $('#editor').addEventListener('click', (e) => {
   if (target.endsWith('.md')) go(target);
   else window.open('files/' + encodePath(target), '_blank', 'noopener');
 });
+
+async function openWiki(target) {
+  const from = state.page.path;
+  try {
+    const r = await api.resolve(target, from);
+    if (r.path) {
+      if (r.page) go(r.path);
+      else window.open('files/' + encodePath(r.path), '_blank', 'noopener');
+      return;
+    }
+    const name = target.split('/').pop();
+    const ok = await dialog({
+      title: `„${name}“ gibt es noch nicht`,
+      body: el('p', {}, 'Soll die Seite als Unterseite der aktuellen Seite angelegt werden? Der Link funktioniert dann sofort.'),
+      buttons: [{ label: 'Abbrechen', value: false }, { label: 'Seite anlegen', value: true, primary: true }],
+    });
+    if (!ok) return;
+    await flushSave();
+    const { path } = await api.create(name, from);
+    state.expanded.add(from.slice(0, -3));
+    await loadTree();
+    go(path);
+  } catch (e) {
+    fail(e);
+  }
+}
 
 // Titel = Dateiname
 $('#title').addEventListener('keydown', (e) => {
@@ -421,6 +483,12 @@ async function afterMove(oldPath, newPath) {
     }
   }
   saveExpanded();
+  renameRecent(oldPath, newPath);
+  api.state().then((s) => {
+    state.info.favorites = s.favorites;
+    renderSideLists();
+    renderFavButton();
+  }).catch(() => {});
   await loadTree();
   const cur = state.page?.path;
   if (cur && (cur === oldPath || cur.startsWith(oldPath.slice(0, -3) + '/'))) {
@@ -437,10 +505,33 @@ async function afterMove(oldPath, newPath) {
 
 // --- Anlegen, Verschieben, Löschen -----------------------------------------------
 
+async function chooseTemplate() {
+  let templates = [];
+  try {
+    templates = (await api.templates()).templates;
+  } catch {
+    /* ohne Vorlagen weiter */
+  }
+  if (!templates.length) return null;
+  const res = await dialog({
+    title: 'Neue Seite',
+    body: el('div', {},
+      el('p', { class: 'leise' }, 'Leer anfangen oder eine Vorlage verwenden:'),
+      el('ul', { class: 'auswahl' },
+        el('li', { onclick: () => $('#dlg')._close(''), class: 'aktiv' }, el('strong', {}, 'Leere Seite')),
+        templates.map((t) => el('li', { onclick: () => $('#dlg')._close(t.path) },
+          el('strong', {}, t.title), el('small', {}, t.path))))),
+    buttons: [{ label: 'Abbrechen', value: undefined }],
+  });
+  return res === undefined ? false : res || null;
+}
+
 async function newPage(parent = '') {
   await flushSave();
   try {
-    const { path } = await api.create('Neue Seite', parent);
+    const template = await chooseTemplate();
+    if (template === false) return;
+    const { path } = await api.create('Neue Seite', parent, template);
     if (parent) state.expanded.add(parent.endsWith('.md') ? parent.slice(0, -3) : parent);
     await loadTree();
     go(path);
@@ -468,7 +559,7 @@ async function movePage(path, parent) {
 async function deletePage(path) {
   const ok = await dialog({
     title: `„${titleOf(path)}“ löschen?`,
-    body: el('p', {}, 'Die Seite und ihre Unterseiten kommen in den Papierkorb-Ordner „.papierkorb“ im Notizen-Ordner und lassen sich über die Dateien-App zurückholen.'),
+    body: el('p', {}, 'Die Seite und ihre Unterseiten kommen in den Papierkorb. Von dort lassen sie sich jederzeit zurückholen.'),
     buttons: [{ label: 'Abbrechen', value: false }, { label: 'Löschen', value: true, danger: true }],
   });
   if (!ok) return;
@@ -477,6 +568,8 @@ async function deletePage(path) {
     clearTimeout(state.saveTimer);
     await api.remove(path);
     await loadTree();
+    if (state.info?.favorites?.includes(path)) await setFavorite(path, false);
+    forgetRecent(path);
     if (state.page && (state.page.path === path || state.page.path.startsWith(path.slice(0, -3) + '/'))) {
       state.page = null;
       location.hash = '';
@@ -495,44 +588,44 @@ function scheduleSave() {
   state.saveTimer = setTimeout(() => save().catch(fail), 800);
 }
 
-function renderProps(editing = false) {
+function renderProps(open = false) {
   const box = $('#props');
   const page = state.page;
   const yaml = page ? fm.split(page.head).yaml : null;
-  box.hidden = !page || (yaml === null && !editing);
-  if (box.hidden) return box.replaceChildren();
-  if (editing) {
-    const ta = el('textarea', { spellcheck: 'false', rows: Math.max(3, (yaml || '').split('\n').length + 1) });
-    ta.value = yaml || '';
-    ta.addEventListener('input', () => {
-      page.head = fm.build(ta.value);
-      scheduleSave();
-    });
-    box.replaceChildren(
-      ta,
-      el('div', { class: 'props-fuss' },
-        el('small', { class: 'leise' }, 'YAML, eine Eigenschaft pro Zeile, z. B. „status: offen“'),
-        el('button', { type: 'button', onclick: () => renderProps(false) }, 'Fertig')),
-    );
-    ta.focus();
+  if (!page || (yaml === null && !open)) {
+    box.hidden = true;
+    box.replaceChildren();
     return;
   }
-  const props = fm.parse(yaml);
-  box.replaceChildren(
-    el('dl', {}, props.map((p) => [
-      el('dt', {}, p.key),
-      el('dd', {}, p.values.length ? p.values.map((v) => el('span', { class: 'wert' }, v)) : el('span', { class: 'leer' }, '–')),
-    ])),
-    el('button', { type: 'button', class: 'props-edit', title: 'Eigenschaften bearbeiten', onclick: () => renderProps(true) }, 'Bearbeiten'),
-  );
+  if (!state.propValues) {
+    state.propValues = {};
+    api.properties().then((r) => (state.propValues = r.values)).catch(() => {});
+  }
+  propsForm(box, yaml, {
+    el,
+    open,
+    onChange: (next) => {
+      page.head = next.trim() ? fm.build(next) : '';
+      if (!page.head && page.body.startsWith('\n')) page.body = page.body.replace(/^\n+/, '');
+      scheduleSave();
+    },
+    onTag: (tag) => (location.hash = '/tag/' + encodeURIComponent(tag)),
+    suggest: (key) => state.propValues?.[key] || [],
+  });
 }
 
 function pageMenu(path, anchor) {
+  const isOpen = state.page?.path === path;
+  const fav = state.info?.favorites?.includes(path);
   showMenu(anchor, [
-    ...(state.page?.path === path && !state.page.head
+    ...(isOpen && !fm.split(state.page.head).yaml
       ? [{ label: 'Eigenschaften hinzufügen', run: () => renderProps(true) }]
       : []),
+    { label: fav ? 'Aus Favoriten entfernen' : 'Zu Favoriten', run: () => setFavorite(path, !fav) },
     { label: 'Unterseite anlegen', run: () => newPage(path) },
+    { label: 'Unterseiten als Tabelle', run: () => (location.hash = '/t/' + encodePath(path.slice(0, -3))) },
+    ...(isOpen ? [{ label: 'Gliederung', run: showOutlineDialog }] : []),
+    { label: 'Frühere Fassungen …', run: () => showHistory(path) },
     { label: 'Umbenennen', run: async () => {
         if (state.page?.path !== path) go(path);
         setTimeout(() => { $('#title').focus(); $('#title').select(); }, 200);
@@ -695,7 +788,7 @@ async function subpageLink() {
 // --- Suche -----------------------------------------------------------------------
 
 async function openSearch() {
-  const input = el('input', { type: 'search', placeholder: 'In allen Seiten suchen …', autocomplete: 'off' });
+  const input = el('input', { type: 'search', placeholder: 'Suchen … (#schlagwort geht auch)', autocomplete: 'off' });
   const list = el('ul', { class: 'auswahl treffer' });
   let timer;
   let results = [];
@@ -715,7 +808,9 @@ async function openSearch() {
     clearTimeout(timer);
     timer = setTimeout(async () => {
       try {
-        results = (await api.search(input.value)).results;
+        const v = input.value.trim();
+        const m = v.match(/^#(\S+)\s*(.*)$/);
+        results = (await (m ? api.search(m[2], m[1]) : api.search(v))).results;
         idx = 0;
         render();
       } catch (e) {
@@ -768,6 +863,9 @@ function showView(...children) {
   }
   $('#page').hidden = true;
   $('#page-menu-btn').hidden = true;
+  $('#fav-btn').hidden = true;
+  $('#outline').hidden = true;
+  $('#today-box').hidden = true;
   $('#crumbs').replaceChildren();
   setStatus('');
   const v = $('#view');
@@ -777,6 +875,10 @@ function showView(...children) {
 
 function showHome(msg) {
   document.title = 'Notizen';
+  const favs = (state.info?.favorites || []).filter((p) => state.knownPages?.has(p));
+  const recent = state.recent.filter((p) => !favs.includes(p)).slice(0, 6);
+  const karte = (p) => el('a', { class: 'karte', href: '#/p/' + encodePath(p) },
+    el('strong', {}, titleOf(p)), el('small', {}, p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : ' '));
   showView(
     el('div', { class: 'start' },
       el('img', { src: 'icon.svg', alt: '' }),
@@ -786,7 +888,10 @@ function showHome(msg) {
       el('div', { class: 'knoepfe mitte' },
         el('button', { type: 'button', class: 'primaer', onclick: () => newPage('') }, 'Neue Seite'),
         el('button', { type: 'button', onclick: openToday }, 'Tagesnotiz'),
+        el('button', { type: 'button', onclick: openCapture }, 'Schnellnotiz'),
         el('button', { type: 'button', onclick: () => (location.hash = '/aufgaben') }, 'Aufgaben'))),
+    favs.length ? el('section', { class: 'start-liste' }, el('h2', {}, 'Favoriten'), el('div', { class: 'karten' }, favs.map(karte))) : '',
+    recent.length ? el('section', { class: 'start-liste' }, el('h2', {}, 'Zuletzt geöffnet'), el('div', { class: 'karten' }, recent.map(karte))) : '',
   );
 }
 
@@ -809,30 +914,12 @@ async function showTasks() {
     ['Demnächst', (t) => t.due && t.due > heute],
     ['Ohne Datum', (t) => !t.due],
   ];
-  const fmt = (d) => new Date(d + 'T12:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
   const sections = groups.map(([name, f]) => {
     const list = tasks.filter(f);
     if (!list.length) return null;
     return el('section', { class: 'gruppe' + (name === 'Überfällig' ? ' rot' : '') },
       el('h2', {}, name, el('span', { class: 'zahl' }, String(list.length))),
-      el('ul', { class: 'aufgaben' }, list.map((t) => {
-        const box = el('input', { type: 'checkbox' });
-        box.addEventListener('change', async () => {
-          try {
-            await api.setTask(t.page, t.line, t.text, box.checked);
-            li.classList.toggle('erledigt', box.checked);
-          } catch (e) {
-            box.checked = !box.checked;
-            fail(e);
-          }
-        });
-        const li = el('li', {},
-          el('label', {}, box, el('span', {}, t.text.replace(/\s*(📅|@)\s?\d{4}-\d{2}-\d{2}/, ''))),
-          el('div', { class: 'meta' },
-            t.due ? el('span', { class: 'datum' }, fmt(t.due)) : '',
-            el('a', { href: '#/p/' + encodePath(t.page) }, titleOf(t.page))));
-        return li;
-      })));
+      el('ul', { class: 'aufgaben' }, list.map((t) => taskItem(t))));
   }).filter(Boolean);
   showView(
     el('div', { class: 'aufgaben-seite' },
@@ -955,6 +1042,419 @@ async function openSettings() {
   }
 }
 $('#settings-btn').addEventListener('click', () => openSettings().catch(fail));
+
+// --- Favoriten, Zuletzt geöffnet, Schlagwörter (Seitenleiste) ------------------------
+
+function rememberRecent(path) {
+  state.recent = [path, ...state.recent.filter((p) => p !== path)].slice(0, 8);
+  localStorage.setItem('notizen.recent', JSON.stringify(state.recent));
+}
+
+function forgetRecent(path) {
+  const dir = path.slice(0, -3) + '/';
+  state.recent = state.recent.filter((p) => p !== path && !p.startsWith(dir));
+  localStorage.setItem('notizen.recent', JSON.stringify(state.recent));
+}
+
+function renameRecent(oldPath, newPath) {
+  const oldDir = oldPath.slice(0, -3);
+  state.recent = state.recent.map((p) => (p === oldPath ? newPath
+    : p.startsWith(oldDir + '/') ? newPath.slice(0, -3) + p.slice(oldDir.length) : p));
+  localStorage.setItem('notizen.recent', JSON.stringify(state.recent));
+}
+
+async function setFavorite(path, on) {
+  try {
+    const { favorites } = await api.favorite(path, on);
+    state.info.favorites = favorites;
+    renderFavButton();
+    renderSideLists();
+    toast(on ? 'Zu Favoriten hinzugefügt' : 'Aus Favoriten entfernt');
+  } catch (e) {
+    fail(e);
+  }
+}
+
+function renderFavButton() {
+  const b = $('#fav-btn');
+  const page = state.page;
+  b.hidden = !page;
+  if (!page) return;
+  const on = state.info?.favorites?.includes(page.path);
+  b.textContent = on ? '★' : '☆';
+  b.classList.toggle('an', !!on);
+  b.title = on ? 'Aus Favoriten entfernen' : 'Zu Favoriten';
+}
+$('#fav-btn').addEventListener('click', () => {
+  if (state.page) setFavorite(state.page.path, !state.info?.favorites?.includes(state.page.path));
+});
+
+const pageLink = (path, current) => el('li', {},
+  el('a', { href: '#/p/' + encodePath(path), class: 'row' + (path === current ? ' aktiv' : ''), style: '--tiefe:0', title: path },
+    el('span', { class: 'label' }, titleOf(path))));
+
+function renderSideLists() {
+  const current = state.page?.path;
+  const favs = (state.info?.favorites || []).filter((p) => !state.knownPages || state.knownPages.has(p));
+  $('#favs-wrap').hidden = !favs.length;
+  $('#favs').replaceChildren(...favs.map((p) => pageLink(p, current)));
+}
+
+async function loadTags() {
+  try {
+    const { tags } = await api.tags();
+    $('#tags-wrap').hidden = !tags.length;
+    $('#tags').replaceChildren(...tags.slice(0, 60).map((t) => el('a', {
+      class: 'tag', href: '#/tag/' + encodeURIComponent(t.tag), title: `${t.count} Seite(n)`,
+    }, '#' + t.tag)));
+  } catch {
+    $('#tags-wrap').hidden = true;
+  }
+}
+const tagsWrap = $('#tags-wrap');
+tagsWrap.open = localStorage.getItem('notizen.tagsOpen') === '1';
+tagsWrap.addEventListener('toggle', () => localStorage.setItem('notizen.tagsOpen', tagsWrap.open ? '1' : '0'));
+
+// --- Gliederung (Überschriften der Seite) --------------------------------------------
+
+function headings() {
+  return [...$('#editor').querySelectorAll('.ProseMirror > h1, .ProseMirror > h2, .ProseMirror > h3, .ProseMirror > h4')]
+    .filter((h) => h.textContent.trim());
+}
+
+function outlineList(onPick) {
+  const hs = headings();
+  const min = Math.min(...hs.map((h) => +h.tagName[1]));
+  return el('ul', { class: 'gliederung' }, hs.map((h) => el('li', { style: `--ebene:${+h.tagName[1] - min}` },
+    el('button', { type: 'button', onclick: () => {
+      onPick?.();
+      h.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } }, h.textContent.trim()))));
+}
+
+let outlineTimer;
+function scheduleOutline() {
+  clearTimeout(outlineTimer);
+  outlineTimer = setTimeout(renderOutline, 600);
+}
+
+function renderOutline() {
+  const box = $('#outline');
+  const hs = state.page ? headings() : [];
+  box.hidden = hs.length < 2;
+  if (box.hidden) return box.replaceChildren();
+  box.replaceChildren(el('div', { class: 'outline-titel' }, 'Auf dieser Seite'), outlineList());
+}
+
+function showOutlineDialog() {
+  const hs = headings();
+  dialog({
+    title: 'Gliederung',
+    body: hs.length ? outlineList(() => $('#dlg')._close()) : el('p', { class: 'leise' }, 'Diese Seite hat noch keine Überschriften.'),
+    buttons: [{ label: 'Schließen', value: undefined }],
+  });
+}
+
+// --- Heute: fällige Aufgaben über der Tagesnotiz -------------------------------------
+
+const fmtDay = (d) => new Date(d + 'T12:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
+const taskText = (t) => t.text.replace(/\s*(📅|@)\s?\d{4}-\d{2}-\d{2}/, '');
+
+function taskItem(t, { showPage = true } = {}) {
+  const box = el('input', { type: 'checkbox' });
+  const li = el('li', {},
+    el('label', {}, box, el('span', {}, taskText(t))),
+    el('div', { class: 'meta' },
+      t.due ? el('span', { class: 'datum' }, fmtDay(t.due)) : '',
+      showPage ? el('a', { href: '#/p/' + encodePath(t.page) }, titleOf(t.page)) : ''));
+  box.addEventListener('change', async () => {
+    try {
+      await api.setTask(t.page, t.line, t.text, box.checked);
+      li.classList.toggle('erledigt', box.checked);
+      if (state.page?.path === t.page && !state.dirty) await openPage(t.page, { keepScroll: true });
+    } catch (e) {
+      box.checked = !box.checked;
+      fail(e);
+    }
+  });
+  return li;
+}
+
+async function renderTodayBox(path) {
+  const box = $('#today-box');
+  box.hidden = true;
+  box.replaceChildren();
+  if (!state.info?.today || path !== state.info.today) return;
+  const { tasks, heute } = await api.tasksBis(state.info.today.match(/(\d{4}-\d{2}-\d{2})/)?.[1] || '');
+  if (state.page?.path !== path) return;
+  const list = tasks.filter((t) => t.due && t.page !== path);
+  if (!list.length) return;
+  const late = list.filter((t) => t.due < heute).length;
+  box.replaceChildren(
+    el('div', { class: 'heute-kopf' },
+      el('strong', {}, 'Heute fällig'),
+      late ? el('span', { class: 'rot' }, ` · ${late} überfällig`) : '',
+      el('a', { href: '#/aufgaben' }, 'Alle Aufgaben')),
+    el('ul', { class: 'aufgaben' }, list.map((t) => taskItem(t))),
+  );
+  box.hidden = false;
+}
+
+// --- Tabelle: Unterseiten mit ihren Eigenschaften ---------------------------------------
+
+async function showTable(dir) {
+  const data = await api.table(dir.endsWith('.md') ? dir : dir ? dir + '.md' : '');
+  const title = dir ? dir.split('/').pop() : 'Alle Seiten';
+  document.title = title + ' – Notizen';
+  if (dir && !state.expanded.has(dir)) {
+    state.expanded.add(dir);
+    saveExpanded();
+  }
+  const pageExists = state.knownPages?.has(dir + '.md');
+  let sortKey = null;
+  let sortDir = 1;
+  const filter = el('input', { type: 'search', placeholder: 'Filtern …', class: 'filter' });
+  const wrap = el('div', { class: 'tabelle-wrap' });
+  const cols = data.columns.slice(0, 8);
+  const cell = (v) => (Array.isArray(v) ? v.join(', ') : v === true ? '✓' : v === false ? '–' : v == null ? '' : String(v));
+  const render = () => {
+    const words = filter.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let rows = data.rows.filter((r) => {
+      const hay = (r.title + ' ' + Object.values(r.props).map(cell).join(' ')).toLowerCase();
+      return words.every((w) => hay.includes(w));
+    });
+    if (sortKey) {
+      const val = (r) => (sortKey === '__titel' ? r.title : sortKey === '__mtime' ? r.mtime : cell(r.props[sortKey]));
+      rows = [...rows].sort((a, b) => {
+        const x = val(a);
+        const y = val(b);
+        if (x === '' && y !== '') return 1;
+        if (y === '' && x !== '') return -1;
+        return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y), 'de', { numeric: true })) * sortDir;
+      });
+    }
+    const th = (key, label) => el('th', {
+      class: sortKey === key ? 'sortiert' : '',
+      onclick: () => {
+        if (sortKey === key) sortDir = -sortDir;
+        else {
+          sortKey = key;
+          sortDir = key === '__mtime' ? -1 : 1;
+        }
+        render();
+      },
+    }, label, sortKey === key ? (sortDir > 0 ? ' ↑' : ' ↓') : '');
+    wrap.replaceChildren(rows.length || data.rows.length
+      ? el('table', { class: 'tabelle' },
+          el('thead', {}, el('tr', {}, th('__titel', 'Seite'), cols.map((c) => th(c, c)), th('__mtime', 'Geändert'))),
+          el('tbody', {}, rows.map((r) => el('tr', { onclick: () => go(r.path) },
+            el('td', { class: 'titel' }, el('a', { href: '#/p/' + encodePath(r.path) }, r.title), r.children ? el('span', { class: 'leise' }, ' ›') : ''),
+            cols.map((c) => el('td', {}, cell(r.props[c]))),
+            el('td', { class: 'leise' }, new Date(r.mtime * 1000).toLocaleDateString('de-DE'))))))
+      : el('p', { class: 'leise' }, 'Hier gibt es noch keine Seiten.'));
+  };
+  filter.addEventListener('input', render);
+  render();
+  showView(el('div', { class: 'tabelle-seite' },
+    el('div', { class: 'kopfzeile' },
+      el('h1', {}, title),
+      el('div', { class: 'knoepfe' },
+        pageExists ? el('button', { type: 'button', onclick: () => go(dir + '.md') }, 'Seite öffnen') : '',
+        el('button', { type: 'button', class: 'primaer', onclick: () => newPage(dir) }, 'Neue Seite'))),
+    data.rows.length > 5 ? filter : '',
+    wrap,
+    cols.length ? '' : el('p', { class: 'leise klein' }, 'Tipp: Gibst du den Seiten Eigenschaften (⋯ → Eigenschaften hinzufügen), erscheinen sie hier als Spalten.')));
+  const crumbs = $('#crumbs');
+  const parts = dir.split('/');
+  parts.forEach((part, i) => {
+    if (i) crumbs.append(el('span', { class: 'sep' }, '/'));
+    if (i === parts.length - 1) crumbs.append(el('span', { class: 'aktuell' }, part));
+    else crumbs.append(el('a', { href: '#/t/' + encodePath(parts.slice(0, i + 1).join('/')) }, part));
+  });
+}
+
+// --- Schlagwort-Ansicht -------------------------------------------------------------------
+
+async function showTag(tag) {
+  document.title = '#' + tag + ' – Notizen';
+  const { results } = await api.search('', tag);
+  showView(el('div', { class: 'liste-seite' },
+    el('h1', {}, '#' + tag),
+    el('p', { class: 'leise' }, results.length === 1 ? '1 Seite' : `${results.length} Seiten`),
+    el('ul', { class: 'auswahl treffer gross' }, results.map((r) => el('li', { onclick: () => go(r.path) },
+      el('strong', {}, r.title), el('small', {}, r.path), r.snippet ? el('p', {}, r.snippet) : '')))));
+  $('#crumbs').replaceChildren(el('span', { class: 'aktuell' }, 'Schlagwort'));
+}
+
+// --- Papierkorb ---------------------------------------------------------------------------
+
+const fmtStamp = (s) => {
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2})-(\d{2})/);
+  return m ? `${m[3]}.${m[2]}.${m[1]}, ${m[4]}:${m[5]} Uhr` : s;
+};
+
+async function showTrash() {
+  document.title = 'Papierkorb – Notizen';
+  const { items } = await api.trash();
+  const list = el('ul', { class: 'papierkorb' }, items.map((it) => el('li', {},
+    el('div', {}, el('strong', {}, it.title),
+      el('small', { class: 'leise' }, ` ${it.path} · gelöscht am ${fmtStamp(it.deleted)}${it.subpages ? ` · mit ${it.subpages} Unterseite(n)` : ''}`)),
+    el('div', { class: 'zeile' },
+      el('button', { type: 'button', class: 'klein', onclick: async () => {
+        try {
+          const { path } = await api.trashRestore(it.id);
+          await loadTree();
+          toast('Wiederhergestellt');
+          go(path);
+        } catch (e) {
+          fail(e);
+        }
+      } }, 'Zurückholen'),
+      el('button', { type: 'button', class: 'klein gefahr', onclick: async () => {
+        const ok = await dialog({
+          title: `„${it.title}“ endgültig löschen?`,
+          body: el('p', {}, 'Das lässt sich nicht rückgängig machen.'),
+          buttons: [{ label: 'Abbrechen', value: false }, { label: 'Endgültig löschen', value: true, danger: true }],
+        });
+        if (!ok) return;
+        try {
+          await api.trashPurge(it.id);
+          await showTrash();
+        } catch (e) {
+          fail(e);
+        }
+      } }, 'Endgültig löschen')))));
+  showView(el('div', { class: 'liste-seite' },
+    el('div', { class: 'kopfzeile' },
+      el('h1', {}, 'Papierkorb'),
+      items.length ? el('div', { class: 'knoepfe' }, el('button', { type: 'button', class: 'gefahr', onclick: async () => {
+        const ok = await dialog({
+          title: 'Papierkorb leeren?',
+          body: el('p', {}, `${items.length} Seite(n) werden endgültig gelöscht.`),
+          buttons: [{ label: 'Abbrechen', value: false }, { label: 'Leeren', value: true, danger: true }],
+        });
+        if (!ok) return;
+        try {
+          await api.trashPurge(null);
+          await showTrash();
+        } catch (e) {
+          fail(e);
+        }
+      } }, 'Papierkorb leeren')) : ''),
+    items.length ? list : el('p', { class: 'leise' }, 'Der Papierkorb ist leer.')));
+  $('#crumbs').replaceChildren(el('span', { class: 'aktuell' }, 'Papierkorb'));
+}
+$('#trash-btn').addEventListener('click', () => {
+  if (location.hash === '#/papierkorb') onRoute();
+  else location.hash = '/papierkorb';
+});
+
+// --- Frühere Fassungen ---------------------------------------------------------------------
+
+async function showHistory(path) {
+  await flushSave();
+  let items;
+  try {
+    items = (await api.history(path)).items;
+  } catch (e) {
+    fail(e);
+    return;
+  }
+  const preview = el('pre', { class: 'fassung' });
+  const list = el('ul', { class: 'auswahl fassungen' });
+  let chosen = null;
+  const pick = async (it, li) => {
+    chosen = it.id;
+    [...list.children].forEach((x) => x.classList.toggle('aktiv', x === li));
+    preview.textContent = 'Lädt …';
+    try {
+      preview.textContent = (await api.historyItem(path, it.id)).content;
+    } catch (e) {
+      preview.textContent = '';
+      fail(e);
+    }
+  };
+  list.replaceChildren(...items.map((it) => {
+    const li = el('li', { onclick: () => pick(it, li) }, el('strong', {}, fmtStamp(it.id)));
+    return li;
+  }));
+  const body = items.length
+    ? el('div', { class: 'fassungen-box' }, list, preview)
+    : el('p', { class: 'leise' }, 'Noch keine früheren Fassungen. Beim Bearbeiten wird höchstens alle 10 Minuten automatisch eine Sicherung angelegt.');
+  const res = await dialog({
+    title: `Frühere Fassungen von „${titleOf(path)}“`, wide: true, body,
+    buttons: items.length
+      ? [{ label: 'Schließen', value: false }, { label: 'Diese Fassung wiederherstellen', value: true, primary: true }]
+      : [{ label: 'Schließen', value: false }],
+    onOpen: () => list.firstChild && pick(items[0], list.firstChild),
+  });
+  if (!res || !chosen) return;
+  try {
+    await api.historyRestore(path, chosen);
+    toast('Fassung wiederhergestellt – die bisherige ist ebenfalls gesichert.');
+    if (state.page?.path === path) await openPage(path, { keepScroll: true });
+  } catch (e) {
+    fail(e);
+  }
+}
+
+// --- Schnellnotiz ----------------------------------------------------------------------------
+
+async function openCapture() {
+  closeSidebar();
+  const ta = el('textarea', { rows: 5, placeholder: 'Was dir gerade einfällt …', class: 'schnell' });
+  const res = await dialog({
+    title: 'Schnellnotiz',
+    body: el('div', {}, ta, el('p', { class: 'leise klein' }, `Landet mit Datum und Uhrzeit auf der Seite „${state.info?.inbox || 'Eingang'}“. Später einsortieren – oder die KI machen lassen.`)),
+    buttons: [{ label: 'Abbrechen', value: false }, { label: 'Speichern', value: true, primary: true }],
+    onOpen: (close) => {
+      ta.focus();
+      ta.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) close(true);
+      });
+    },
+  });
+  const text = ta.value.trim();
+  if (!res || !text) return;
+  try {
+    const { path } = await api.capture(text);
+    await loadTree();
+    toast('Notiz gespeichert');
+    if (state.page?.path === path && !state.dirty) await openPage(path, { keepScroll: true });
+  } catch (e) {
+    fail(e);
+  }
+}
+$('#capture-btn').addEventListener('click', openCapture);
+
+// --- Breite der Seitenleiste ----------------------------------------------------------------
+
+{
+  const saved = +localStorage.getItem('notizen.sidebar');
+  if (saved) document.documentElement.style.setProperty('--breite-seite', saved + 'px');
+  const handle = $('#resizer');
+  handle.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    document.body.classList.add('ziehen');
+    const move = (ev) => {
+      const w = Math.max(200, Math.min(480, ev.clientX));
+      document.documentElement.style.setProperty('--breite-seite', w + 'px');
+    };
+    const up = (ev) => {
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', up);
+      document.body.classList.remove('ziehen');
+      localStorage.setItem('notizen.sidebar', String(Math.max(200, Math.min(480, ev.clientX))));
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', up);
+  });
+  handle.addEventListener('dblclick', () => {
+    document.documentElement.style.removeProperty('--breite-seite');
+    localStorage.removeItem('notizen.sidebar');
+  });
+}
 
 // --- Mobil: Seitenleiste ein-/ausblenden -------------------------------------------------
 

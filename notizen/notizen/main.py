@@ -58,8 +58,9 @@ def state():
         fehler = None
     except config.OrtFehler as e:
         fehler = str(e)
+    today = vault.journal_rel(s["journal"], date.today())
     return {"notes_dir": s["notes_dir"], "fehler": fehler, "version": VERSION,
-            "inbox": s["inbox"], "journal": s["journal"]}
+            "inbox": s["inbox"], "journal": s["journal"], "today": today, "favorites": s["favorites"]}
 
 
 @app.get("/api/tree")
@@ -96,18 +97,30 @@ def put_page(path: str = Body(...), content: str = Body(...), base_mtime: str | 
 
 
 @app.post("/api/page")
-def new_page(title: str = Body(...), parent: str = Body("")):
-    return {"path": vault.create(root(), parent, title)}
+def new_page(title: str = Body(...), parent: str = Body(""), template: str | None = Body(None)):
+    return {"path": vault.create(root(), parent, title, template=template or None)}
+
+
+def _moved_favorites(old: str, new: str) -> None:
+    favs = config.load()["favorites"]
+    old_dir, new_dir = old[:-3], new[:-3]
+    changed = [new if f == old else (new_dir + f[len(old_dir):] if f.startswith(old_dir + "/") else f) for f in favs]
+    if changed != favs:
+        config.update(favorites=changed)
 
 
 @app.post("/api/page/rename")
 def rename_page(path: str = Body(...), title: str = Body(...)):
-    return {"path": vault.rename(root(), path, title)}
+    new = vault.rename(root(), path, title)
+    _moved_favorites(vault.clean_rel(path), new)
+    return {"path": new}
 
 
 @app.post("/api/page/move")
 def move_page(path: str = Body(...), parent: str = Body("")):
-    return {"path": vault.move(root(), path, parent)}
+    new = vault.move(root(), path, parent)
+    _moved_favorites(vault.clean_rel(path), new)
+    return {"path": new}
 
 
 @app.delete("/api/page")
@@ -116,8 +129,86 @@ def delete_page(path: str):
 
 
 @app.get("/api/search")
-def search(q: str = ""):
-    return {"results": vault.search(root(), q)}
+def search(q: str = "", tag: str | None = None):
+    return {"results": vault.search(root(), q, tag=tag)}
+
+
+@app.get("/api/resolve")
+def resolve(target: str, src: str = ""):
+    path = vault.resolve_wiki(root(), src, target)
+    return {"path": path, "page": bool(path and path.endswith(".md"))}
+
+
+@app.get("/api/shortlink")
+def shortlink(path: str):
+    return {"name": vault.short_link(root(), path)}
+
+
+@app.get("/api/table")
+def table(path: str = ""):
+    return vault.table(root(), path)
+
+
+@app.get("/api/tags")
+def tags():
+    return {"tags": vault.all_tags(root())}
+
+
+@app.get("/api/properties")
+def properties():
+    return {"values": vault.property_values(root())}
+
+
+@app.get("/api/templates")
+def templates():
+    return {"templates": vault.templates(root())}
+
+
+@app.get("/api/history")
+def history(path: str):
+    return {"items": vault.history(root(), path)}
+
+
+@app.get("/api/history/item")
+def history_item(path: str, id: str):
+    return {"content": vault.history_read(root(), path, id)}
+
+
+@app.post("/api/history/restore")
+def history_restore(path: str = Body(...), id: str = Body(...)):
+    return {"mtime": str(vault.history_restore(root(), path, id))}
+
+
+@app.get("/api/trash")
+def trash():
+    return {"items": vault.trash_list(root())}
+
+
+@app.post("/api/trash/restore")
+def trash_restore(id: str = Body(..., embed=True)):
+    return {"path": vault.trash_restore(root(), id)}
+
+
+@app.post("/api/trash/purge")
+def trash_purge(id: str | None = Body(None, embed=True)):
+    vault.trash_purge(root(), id)
+    return {"ok": True}
+
+
+@app.post("/api/capture")
+def capture(text: str = Body(..., embed=True)):
+    if not text.strip():
+        raise vault.Fehler("Die Notiz ist leer.")
+    return {"path": mcp.capture(root(), text)}
+
+
+@app.post("/api/favorites")
+def favorites(path: str = Body(...), on: bool = Body(True)):
+    favs = [f for f in config.load()["favorites"] if f != path]
+    if on:
+        favs.append(vault.clean_rel(path))
+    config.update(favorites=favs)
+    return {"favorites": favs}
 
 
 @app.get("/api/tasks")
@@ -230,6 +321,18 @@ async def mcp_endpoint(request: Request):
 
 if (DIST / "assets").is_dir():
     app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
+
+
+@app.get("/manifest.webmanifest")
+def manifest():
+    return FileResponse(DIST / "manifest.webmanifest", media_type="application/manifest+json")
+
+
+@app.get("/icon-{size}.png")
+def icon_png(size: int):
+    if size not in (180, 192, 512):
+        raise vault.NichtGefunden("Kein solches Symbol.")
+    return FileResponse(DIST / f"icon-{size}.png", media_type="image/png")
 
 
 @app.get("/icon.svg")

@@ -90,3 +90,45 @@ def test_mcp(client):
     tid = client.get("/api/tokens").json()["tokens"][0]["id"]
     client.delete(f"/api/tokens/{tid}")
     assert rpc(client, token, "tools/list").status_code == 401
+
+
+def test_new_endpoints(client):
+    n = client.tmp / "home/Documents/Notizen"
+    client.get("/api/state")
+    (n / "Buch").mkdir(parents=True)
+    (n / "Buch.md").write_text("")
+    (n / "Buch/K01.md").write_text("---\nstatus: offen\ntags: [studium]\n---\n[[K02]]\n")
+    (n / "Buch/K02.md").write_text("---\nstatus: gelesen\n---\n")
+    (n / "Vorlage Kapitel.md").write_text("# {{titel}}\n")
+    assert client.get("/api/resolve", params={"target": "K02", "src": "Buch/K01.md"}).json()["path"] == "Buch/K02.md"
+    assert client.get("/api/page", params={"path": "Buch/K02.md"}).json()["backlinks"][0]["path"] == "Buch/K01.md"
+    t = client.get("/api/table", params={"path": "Buch.md"}).json()
+    assert t["columns"] == ["status", "tags"] and len(t["rows"]) == 2
+    assert client.get("/api/tags").json()["tags"] == [{"tag": "studium", "count": 1}]
+    assert "offen" in client.get("/api/properties").json()["values"]["status"]
+    tpl = client.get("/api/templates").json()["templates"][0]["path"]
+    p = client.post("/api/page", json={"title": "K03", "parent": "Buch.md", "template": tpl}).json()["path"]
+    assert (n / p).read_text() == "# K03\n"
+    assert client.post("/api/capture", json={"text": "Idee"}).json()["path"] == "Eingang.md"
+    assert client.post("/api/favorites", json={"path": "Buch/K01.md"}).json()["favorites"] == ["Buch/K01.md"]
+    client.post("/api/page/rename", json={"path": "Buch.md", "title": "Studium"})
+    assert client.get("/api/state").json()["favorites"] == ["Studium/K01.md"]
+    client.delete("/api/page", params={"path": "Studium/K03.md"})
+    items = client.get("/api/trash").json()["items"]
+    assert client.post("/api/trash/restore", json={"id": items[0]["id"]}).json()["path"] == "Studium/K03.md"
+    assert client.get("/api/history", params={"path": "Studium/K03.md"}).json()["items"] == []
+
+
+def test_mcp_filters(client):
+    token = client.post("/api/tokens", json={"name": "KI"}).json()["token"]
+    n = client.tmp / "home/Documents/Notizen"
+    client.get("/api/state")
+    (n / "A.md").write_text("---\nstatus: offen\n---\n#idee\n")
+    (n / "B.md").write_text("---\nstatus: fertig\n---\n")
+    r = call(client, token, "suchen", eigenschaften={"status": "offen"})["structuredContent"]
+    assert [t["path"] for t in r["treffer"]] == ["A.md"]
+    r = call(client, token, "suchen", tag="idee")["structuredContent"]
+    assert [t["path"] for t in r["treffer"]] == ["A.md"]
+    assert call(client, token, "seite_lesen", pfad="B.md")["structuredContent"]["eigenschaften"] == {"status": "fertig"}
+    call(client, token, "seite_schreiben", pfad="B.md", inhalt="neu")
+    assert len(client.get("/api/history", params={"path": "B.md"}).json()["items"]) == 1

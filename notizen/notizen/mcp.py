@@ -31,8 +31,14 @@ TOOLS = [
     _tool("ueberblick",
           "Überblick: Seitenbaum, Eingangsseite, Tagesnotiz-Ordner und Schreibregeln (Aufgaben, Fälligkeit, Links). "
           "Immer zuerst aufrufen, bevor du Notizen anlegst oder einsortierst.", read_only=True),
-    _tool("suchen", "Volltextsuche über Titel und Inhalt aller Seiten (alle Wörter müssen vorkommen).",
-          {"suche": {"type": "string"}}, ["suche"], read_only=True),
+    _tool("suchen",
+          "Seiten finden: Volltext (alle Wörter müssen vorkommen), nach Tag und/oder nach Eigenschaften "
+          "(z. B. eigenschaften = {\"status\": \"offen\"}). Mindestens eins davon angeben.",
+          {"suche": {"type": "string"}, "tag": {"type": "string"},
+           "eigenschaften": {"type": "object", "additionalProperties": {"type": "string"},
+                             "description": "Eigenschaft → Wert; leerer Wert = Eigenschaft vorhanden"}},
+          read_only=True),
+    _tool("tags", "Alle Tags mit Anzahl der Seiten.", read_only=True),
     _tool("seite_lesen", "Inhalt einer Seite als Markdown, dazu Unterseiten und Seiten, die hierher verlinken.",
           {"pfad": PFAD}, ["pfad"], read_only=True),
     _tool("aufgaben",
@@ -95,6 +101,15 @@ def _subpages(root: Path, rel: str) -> list[str]:
     return [f"{rel[:-3]}/{n}" for n in sorted(p.name for p in d.iterdir() if p.name.endswith(".md"))]
 
 
+def capture(root: Path, text: str) -> str:
+    """Schnellnotiz mit Zeitstempel an die Eingangsseite hängen."""
+    inbox = config.load()["inbox"] + ".md"
+    stamp = datetime.now().strftime("%d.%m.%Y %H:%M")
+    vault.ensure_page(root, inbox)
+    vault.append(root, inbox, f"### {stamp}\n\n{text.strip()}\n")
+    return inbox
+
+
 def call(name: str, args: dict) -> dict:
     root = config.notes_root()
     s = config.load()
@@ -109,18 +124,26 @@ def call(name: str, args: dict) -> dict:
             "regeln": {
                 "aufgabe": "- [ ] Text  (erledigt: - [x])",
                 "faelligkeit": "📅 JJJJ-MM-TT am Ende der Aufgabe",
-                "link": "[Titel](relativer/Pfad.md), relativ zur Seite, Leerzeichen als %20",
+                "link": "[[Seitenname]] oder [Titel](relativer/Pfad.md); beide funktionieren",
                 "unterseiten": "Unterseiten von „A.md“ liegen im Ordner „A/“",
                 "eigenschaften": "Optional als YAML-Frontmatter am Seitenanfang (---\\nstatus: offen\\n---), wie in Obsidian. "
                                  "Beim Ändern einer Seite den Kopf vollständig erhalten.",
             },
             "seitenbaum": "\n".join(_tree_text(vault.tree(root))),
+            "tags": [t["tag"] for t in vault.all_tags(root)[:40]],
+            "vorlagen": [t["path"] for t in vault.templates(root)],
         }
     if name == "suchen":
-        return {"treffer": vault.search(root, args["suche"], limit=30)}
+        if not (args.get("suche") or args.get("tag") or args.get("eigenschaften")):
+            raise vault.Fehler("Bitte suche, tag oder eigenschaften angeben.")
+        return {"treffer": vault.search(root, args.get("suche") or "", limit=50, tag=args.get("tag"),
+                                        props=args.get("eigenschaften"))}
+    if name == "tags":
+        return {"tags": vault.all_tags(root)}
     if name == "seite_lesen":
         p = vault.read(root, args["pfad"])
-        return {"pfad": p["path"], "inhalt": p["content"], "unterseiten": _subpages(root, p["path"]),
+        props, _body = vault.split_frontmatter(p["content"])
+        return {"pfad": p["path"], "eigenschaften": props, "inhalt": p["content"], "unterseiten": _subpages(root, p["path"]),
                 "verlinkt_von": [b["path"] for b in vault.backlinks(root, p["path"])]}
     if name == "aufgaben":
         bis = _day(args["faellig_bis"]) if args.get("faellig_bis") else None
@@ -130,10 +153,7 @@ def call(name: str, args: dict) -> dict:
             t["ueberfaellig"] = bool(t["due"] and t["due"] < heute and not t["done"])
         return {"heute": heute, "aufgaben": items[:300], "anzahl": len(items)}
     if name == "notiz_erfassen":
-        stamp = datetime.now().strftime("%d.%m.%Y %H:%M")
-        vault.ensure_page(root, inbox)
-        vault.append(root, inbox, f"### {stamp}\n\n{args['text'].strip()}\n")
-        return {"pfad": inbox, "ok": True}
+        return {"pfad": capture(root, args["text"]), "ok": True}
     if name == "tagesnotiz":
         rel = vault.ensure_journal(root, s["journal"], _day(args.get("datum")))
         if args.get("text"):
@@ -149,7 +169,7 @@ def call(name: str, args: dict) -> dict:
     if name == "seite_schreiben":
         rel = vault.clean_rel(args["pfad"])
         vault.read(root, rel)  # muss existieren
-        vault.write(root, rel, args["inhalt"])
+        vault.write(root, rel, args["inhalt"], snapshot="always")
         return {"pfad": rel, "ok": True}
     if name == "aufgabe_abhaken":
         vault.set_task(root, args["pfad"], int(args["zeile"]), bool(args.get("erledigt", True)), args["text"])

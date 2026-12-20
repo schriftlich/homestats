@@ -46,6 +46,7 @@ def load() -> dict:
     data.setdefault("mcp_tokens", [])
     data.setdefault("inbox", "Eingang")
     data.setdefault("journal", "Journal")
+    data.setdefault("favorites", [])
     return data
 
 

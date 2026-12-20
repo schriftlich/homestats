@@ -24,9 +24,14 @@ from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import unquote
 
+import yaml
+
 from .owner import fix_owner, make_dirs
 
 TRASH = ".papierkorb"
+HISTORY = ".verlauf"
+HISTORY_KEEP = 50
+HISTORY_EVERY = 10 * 60  # Sekunden zwischen automatischen Sicherungen
 ASSETS = "_anhänge"
 MAX_ASSET = 50 * 1024 * 1024
 
@@ -210,29 +215,38 @@ def read(root: Path, rel: str) -> dict:
             "mtime": mtime_of(path)}
 
 
-def write(root: Path, rel: str, content: str, base_mtime: int | None = None) -> int:
+def write(root: Path, rel: str, content: str, base_mtime: int | None = None,
+          snapshot: str | bool = "auto") -> int:
     """Seite speichern. Mit base_mtime wird geprüft, ob die Datei inzwischen
-    woanders geändert wurde (dann Konflikt statt Überschreiben)."""
+    woanders geändert wurde (dann Konflikt statt Überschreiben).
+
+    snapshot: "auto" sichert die alte Fassung höchstens alle 10 Minuten,
+    "always" immer (z. B. bei Änderungen durch die KI), False nie."""
     path = page_path(root, rel)
     with lock:
         if base_mtime is not None and path.exists():
             current = mtime_of(path)
             if current != base_mtime:
                 raise Konflikt(path.read_text("utf-8", "replace"), current)
+        if snapshot and path.exists():
+            _snapshot(root, clean_rel(rel), path, force=snapshot == "always")
         _atomic_write(path, content.encode("utf-8"))
         return mtime_of(path)
 
 
-def append(root: Path, rel: str, text: str) -> int:
+def append(root: Path, rel: str, text: str, snapshot: str | bool = "auto") -> int:
     path = page_path(root, rel)
     with lock:
         old = path.read_text("utf-8", "replace") if path.exists() else ""
         sep = "" if not old or old.endswith("\n\n") else ("\n" if old.endswith("\n") else "\n\n")
-        return write(root, rel, old + sep + text.rstrip("\n") + "\n")
+        return write(root, rel, old + sep + text.rstrip("\n") + "\n", snapshot=snapshot)
 
 
-def create(root: Path, parent: str, title: str, content: str = "") -> str:
+def create(root: Path, parent: str, title: str, content: str = "", template: str | None = None) -> str:
     """Neue Seite unter parent ("" = oberste Ebene, Seite oder Ordner)."""
+    if template:
+        tpl = read(root, template)["content"]
+        content = fill_template(tpl, clean_title(title))
     with lock:
         pdir = child_dir(parent) if parent else ""
         if parent and parent.endswith(".md") and not page_path(root, parent).exists():
@@ -332,9 +346,100 @@ def links_in(rel: str, text: str) -> set[str]:
     return out
 
 
-def rewrite_links(text: str, old_rel: str, new_rel: str, mapping) -> str:
+# Obsidian-Links: [[Seite]], [[Ordner/Seite|Text]], [[Seite#Abschnitt]], ![[bild.png]]
+WIKI_RE = re.compile(r"(?P<bang>!?)\[\[(?P<target>[^\[\]|#\n]*)(?P<anchor>#[^\[\]|\n]*)?(?P<alias>\|[^\[\]\n]*)?\]\]")
+
+
+def all_files(root: Path) -> list[str]:
+    """Alle sichtbaren Dateien (auch Bilder, auch in _anhänge) für Obsidian-Links."""
+    out = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        for f in filenames:
+            if not f.startswith("."):
+                out.append(rel_of(root, Path(dirpath) / f))
+    return out
+
+
+class FileIndex:
+    """Schnelles Nachschlagen von Obsidian-Linkzielen nach Name oder Pfad."""
+
+    def __init__(self, files: list[str]):
+        self.files = files
+        self.by_path = {f.casefold(): f for f in files}
+        self.by_name: dict[str, list[str]] = {}
+        for f in files:
+            self.by_name.setdefault(posixpath.basename(f).casefold(), []).append(f)
+
+    def resolve(self, from_rel: str, target: str) -> str | None:
+        t = unquote(target.strip()).strip("/")
+        if not t:
+            return from_rel
+        cands = [t] if posixpath.splitext(t)[1] and not t.endswith(".md") and "." in posixpath.basename(t) else []
+        cands += [t + ".md"] if not t.endswith(".md") else [t]
+        for c in cands:
+            if "/" in c:
+                hit = self.by_path.get(c.casefold())
+                if hit:
+                    return hit
+                ends = [f for f in self.files if f.casefold().endswith("/" + c.casefold())]
+                if ends:
+                    return min(ends, key=len)
+            else:
+                hits = self.by_name.get(c.casefold())
+                if hits:
+                    here = posixpath.dirname(from_rel)
+                    same = [h for h in hits if posixpath.dirname(h) == here]
+                    return same[0] if same else min(hits, key=lambda h: (h.count("/"), len(h)))
+        return None
+
+    def short_name(self, rel: str) -> str:
+        """Kürzeste eindeutige Schreibweise für einen Obsidian-Link."""
+        base = posixpath.basename(rel)
+        name = base[:-3] if base.endswith(".md") else base
+        if len(self.by_name.get(base.casefold(), [])) <= 1:
+            return name
+        return rel[:-3] if rel.endswith(".md") else rel
+
+
+INLINE_CODE = re.compile(r"`[^`\n]*`")
+
+
+def _outside_inline_code(seg: str, fn) -> str:
+    """fn nur auf Text außerhalb von `Code` anwenden."""
+    out, pos = [], 0
+    for m in INLINE_CODE.finditer(seg):
+        out.append(fn(seg[pos:m.start()]))
+        out.append(m.group(0))
+        pos = m.end()
+    out.append(fn(seg[pos:]))
+    return "".join(out)
+
+
+def wiki_targets_in(text: str) -> list[str]:
+    out = []
+    for is_code, seg in _segments(text):
+        if not is_code:
+            out += [m.group("target") for m in WIKI_RE.finditer(INLINE_CODE.sub("", seg))]
+    return out
+
+
+def rewrite_links(text: str, old_rel: str, new_rel: str, mapping,
+                  old_index: FileIndex | None = None, new_index: FileIndex | None = None) -> str:
     """Links einer Seite anpassen, die von old_rel nach new_rel gewandert ist
     und/oder deren Ziele laut mapping(alter_pfad) -> neuer_pfad umgezogen sind."""
+    def fix_wiki(m: re.Match) -> str:
+        if old_index is None or new_index is None:
+            return m.group(0)
+        target_old = old_index.resolve(old_rel, m.group("target"))
+        if not target_old or not m.group("target").strip():
+            return m.group(0)
+        target_new = mapping(target_old)
+        if new_index.resolve(new_rel, m.group("target")) == target_new:
+            return m.group(0)
+        return (m.group("bang") + "[[" + new_index.short_name(target_new)
+                + (m.group("anchor") or "") + (m.group("alias") or "") + "]]")
+
     def fix(m: re.Match) -> str:
         st = _split_target(m.group("target"))
         if not st:
@@ -351,14 +456,15 @@ def rewrite_links(text: str, old_rel: str, new_rel: str, mapping) -> str:
 
     out = []
     for is_code, seg in _segments(text):
-        out.append(seg if is_code else LINK_RE.sub(fix, seg))
+        out.append(seg if is_code else _outside_inline_code(seg, lambda x: WIKI_RE.sub(fix_wiki, LINK_RE.sub(fix, x))))
     return "".join(out)
 
 
-def _apply_moves(root: Path, forward, backward) -> int:
+def _apply_moves(root: Path, forward, backward, old_index: FileIndex | None = None) -> int:
     """Nach dem Verschieben alle Seiten durchgehen und Links anpassen.
     forward: alter Pfad → neuer Pfad, backward: neuer Pfad → alter Pfad."""
     changed = 0
+    new_index = FileIndex(all_files(root))
     for rel in all_pages(root):
         old_rel = backward(rel)
         path = root / rel
@@ -366,9 +472,9 @@ def _apply_moves(root: Path, forward, backward) -> int:
             text = path.read_text("utf-8")
         except (OSError, UnicodeDecodeError):
             continue
-        new = rewrite_links(text, old_rel, rel, forward)
+        new = rewrite_links(text, old_rel, rel, forward, old_index, new_index)
         if new != text:
-            write(root, rel, new)
+            write(root, rel, new, snapshot=False)
             changed += 1
     return changed
 
@@ -401,12 +507,19 @@ def _move_page(root: Path, rel: str, new_rel: str) -> str:
     if src == dst:
         return rel
     make_dirs(dst.parent)
+    old_index = FileIndex(all_files(root))
     src_dir, dst_dir = src.with_suffix(""), dst.with_suffix("")
     os.rename(src, dst)
     if src_dir.is_dir():
         os.rename(src_dir, dst_dir)
+    # Sicherungen mitnehmen
+    for a, b in ((rel, new_rel), (rel[:-3], new_rel[:-3])):
+        ha, hb = root / HISTORY / clean_rel(a), root / HISTORY / clean_rel(b)
+        if ha.is_dir() and not hb.exists():
+            make_dirs(hb.parent)
+            os.rename(ha, hb)
     fwd, back = _prefix_mapper(clean_rel(rel), clean_rel(new_rel))
-    _apply_moves(root, fwd, back)
+    _apply_moves(root, fwd, back, old_index)
     invalidate()
     return clean_rel(new_rel)
 
@@ -495,6 +608,9 @@ class _Entry:
     stamp: tuple
     text: str
     links: set = field(default_factory=set)
+    wiki: list = field(default_factory=list)
+    props: dict = field(default_factory=dict)
+    tags: list = field(default_factory=list)
 
 
 _cache: dict[tuple[str, str], _Entry] = {}
@@ -522,7 +638,8 @@ def _entries(root: Path):
                 text = path.read_text("utf-8", "replace")
             except OSError:
                 continue
-            e = _Entry(stamp, text, links_in(rel, text))
+            props, body = split_frontmatter(text)
+            e = _Entry(stamp, text, links_in(rel, text), wiki_targets_in(text), props, tags_of(props, body))
             _cache[key] = e
         yield rel, e
     for key in [k for k in _cache if k[0] == key_root and k not in seen]:
@@ -532,8 +649,15 @@ def _entries(root: Path):
 def backlinks(root: Path, rel: str) -> list[dict]:
     rel = clean_rel(rel)
     out = []
+    index = None
     for other, e in _entries(root):
-        if other != rel and rel in e.links:
+        if other == rel:
+            continue
+        hit = rel in e.links
+        if not hit and e.wiki:
+            index = index or FileIndex(all_files(root))
+            hit = any(index.resolve(other, t) == rel for t in e.wiki if t.strip())
+        if hit:
             out.append({"path": other, "title": title_of(other)})
     return out
 
@@ -547,19 +671,38 @@ def _snippet(text: str, needle: str, width: int = 70) -> str:
     return ("…" if start else "") + s + ("…" if end < len(text) else "")
 
 
-def search(root: Path, query: str, limit: int = 50) -> list[dict]:
-    words = [w.casefold() for w in query.split() if w.strip()]
-    if not words:
+def _prop_match(props: dict, key: str, value: str) -> bool:
+    for k, v in props.items():
+        if str(k).casefold() != key.casefold():
+            continue
+        vals = v if isinstance(v, list) else [v]
+        return any(str(x).casefold() == value.casefold() for x in vals) if value else True
+    return False
+
+
+def search(root: Path, query: str, limit: int = 50, tag: str | None = None,
+           props: dict | None = None) -> list[dict]:
+    words = [w.casefold() for w in (query or "").split() if w.strip()]
+    tag = (tag or "").lstrip("#").casefold()
+    if not words and not tag and not props:
         return []
     hits = []
     for rel, e in _entries(root):
+        if tag and tag not in [t.casefold() for t in e.tags]:
+            continue
+        if props and not all(_prop_match(e.props, k, str(v)) for k, v in props.items()):
+            continue
+        if not words:
+            hits.append((0, rel.casefold(), {"path": rel, "title": title_of(rel), "snippet": "",
+                                             "eigenschaften": e.props}))
+            continue
         hay_title = rel.casefold()
         hay = e.text.casefold()
         if not all(w in hay_title or w in hay for w in words):
             continue
         score = sum(3 for w in words if w in title_of(rel).casefold()) + sum(hay.count(w) for w in words) * 0.01
         hits.append((-score, rel.casefold(), {"path": rel, "title": title_of(rel),
-                                              "snippet": _snippet(e.text, words[0])}))
+                                              "snippet": _snippet(e.text, words[0]), "eigenschaften": e.props}))
     hits.sort(key=lambda h: (h[0], h[1]))
     return [h[2] for h in hits[:limit]]
 
@@ -673,3 +816,266 @@ def ensure_journal(root: Path, folder: str, day: date) -> str:
 
 def now_stamp() -> str:
     return time.strftime("%H:%M")
+
+
+# --- Eigenschaften (YAML-Frontmatter) und Tags ---------------------------------
+
+FM_RE = re.compile(r"^---[ \t]*\r?\n(.*?)\r?\n?(?:---|\.\.\.)[ \t]*(?:\r?\n|$)", re.S)
+INLINE_TAG = re.compile(r"(?<![\w&#/\[(])#([^\s#.,;:!?()\[\]{}\"'`<>|]*[^\s\d#.,;:!?()\[\]{}\"'`<>|][^\s#.,;:!?()\[\]{}\"'`<>|]*)")
+
+
+def _plain(v):
+    if isinstance(v, (date, datetime)):
+        return v.isoformat()
+    if isinstance(v, list):
+        return [_plain(x) for x in v if x is not None]
+    if isinstance(v, dict):
+        return {str(k): _plain(x) for k, x in v.items()}
+    return v
+
+
+def split_frontmatter(text: str) -> tuple[dict, str]:
+    m = FM_RE.match(text)
+    if not m:
+        return {}, text
+    try:
+        data = yaml.safe_load(m.group(1)) or {}
+    except yaml.YAMLError:
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    return {str(k): _plain(v) for k, v in data.items()}, text[m.end():]
+
+
+def tags_of(props: dict, body: str) -> list[str]:
+    tags = []
+    for key in ("tags", "tag"):
+        v = props.get(key)
+        if isinstance(v, str):
+            v = [x for x in re.split(r"[,\s]+", v) if x]
+        if isinstance(v, list):
+            tags += [str(x).lstrip("#") for x in v if str(x).strip()]
+    for is_code, seg in _segments(body):
+        if is_code:
+            continue
+        seg = re.sub(r"`[^`\n]*`", "", seg)
+        tags += INLINE_TAG.findall(seg)
+    seen, out = set(), []
+    for t in tags:
+        if t.casefold() not in seen:
+            seen.add(t.casefold())
+            out.append(t)
+    return out
+
+
+def all_tags(root: Path) -> list[dict]:
+    counts: dict[str, list] = {}
+    for _rel, e in _entries(root):
+        for t in e.tags:
+            c = counts.setdefault(t.casefold(), [t, 0])
+            c[1] += 1
+    return sorted(({"tag": t, "count": n} for t, n in counts.values()), key=lambda x: (-x["count"], x["tag"].casefold()))
+
+
+def property_values(root: Path, limit: int = 40) -> dict[str, list[str]]:
+    """Vorschläge für das Eigenschaften-Formular: bekannte Werte je Eigenschaft."""
+    vals: dict[str, dict[str, int]] = {}
+    for _rel, e in _entries(root):
+        for k, v in e.props.items():
+            for x in (v if isinstance(v, list) else [v]):
+                if isinstance(x, (str, int, float)) and str(x).strip() and len(str(x)) < 60:
+                    d = vals.setdefault(k, {})
+                    d[str(x)] = d.get(str(x), 0) + 1
+    return {k: [x for x, _ in sorted(d.items(), key=lambda i: -i[1])][:limit] for k, d in vals.items()}
+
+
+def table(root: Path, rel: str) -> dict:
+    """Unterseiten eines Ordners (oder einer Seite) mit ihren Eigenschaften."""
+    d = child_dir(rel) if rel else ""
+    base = safe(root, d)
+    if not base.is_dir():
+        return {"dir": d, "columns": [], "rows": []}
+    names = sorted((p.name for p in base.iterdir() if p.is_file() and p.name.endswith(".md") and _visible(p.name)),
+                   key=_sortkey)
+    entries = dict(_entries(root))
+    rows, columns = [], []
+    for n in names:
+        r = f"{d}/{n}" if d else n
+        e = entries.get(r)
+        props = e.props if e else {}
+        for k in props:
+            if k not in columns:
+                columns.append(k)
+        sub = base / n[:-3]
+        rows.append({"path": r, "title": n[:-3], "props": props,
+                     "children": sub.is_dir() and any(x.name.endswith(".md") for x in sub.iterdir()),
+                     "mtime": int((root / r).stat().st_mtime)})
+    return {"dir": d, "columns": columns, "rows": rows}
+
+
+# --- Vorlagen --------------------------------------------------------------------
+
+def templates(root: Path) -> list[dict]:
+    """Seiten, deren Titel „Vorlage“ enthält, oder Seiten im Ordner „Vorlagen“."""
+    out = []
+    for rel in all_pages(root):
+        t = title_of(rel).casefold()
+        if "vorlage" in t or "template" in t or rel.casefold().startswith(("vorlagen/", "templates/")):
+            out.append({"path": rel, "title": title_of(rel)})
+    return out
+
+
+def fill_template(text: str, title: str) -> str:
+    now = datetime.now()
+
+    def fmt(spec: str | None, default: str) -> str:
+        f = (spec or default)
+        for a, b in (("YYYY", "%Y"), ("MM", "%m"), ("DD", "%d"), ("HH", "%H"), ("mm", "%M")):
+            f = f.replace(a, b)
+        return now.strftime(f)
+
+    def sub(m: re.Match) -> str:
+        key, spec = m.group(1).casefold(), m.group(2)
+        if key in ("titel", "title"):
+            return title
+        if key in ("datum", "date"):
+            return fmt(spec, "YYYY-MM-DD")
+        if key in ("zeit", "time"):
+            return fmt(spec, "HH:mm")
+        return m.group(0)
+
+    return re.sub(r"\{\{\s*(\w+)(?::([^}]*))?\s*\}\}", sub, text)
+
+
+# --- Frühere Fassungen -------------------------------------------------------------
+
+def _history_dir(root: Path, rel: str) -> Path:
+    return root / HISTORY / clean_rel(rel)
+
+
+def _snapshot(root: Path, rel: str, path: Path, force: bool = False) -> None:
+    d = _history_dir(root, rel)
+    try:
+        existing = sorted(d.glob("*.md")) if d.is_dir() else []
+        if not force and existing and time.time() - existing[-1].stat().st_mtime < HISTORY_EVERY:
+            return
+        make_dirs(d)
+        stamp = datetime.now().strftime("%Y-%m-%d %H-%M-%S-%f")[:-3]
+        shutil.copyfile(path, d / f"{stamp}.md")
+        fix_owner(d / f"{stamp}.md")
+        for old in existing[: max(0, len(existing) + 1 - HISTORY_KEEP)]:
+            old.unlink(missing_ok=True)
+    except OSError:
+        pass  # Sicherung darf das Speichern nie verhindern
+
+
+_STAMP = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}(-\d{3})?$")
+
+
+def history(root: Path, rel: str) -> list[dict]:
+    d = _history_dir(root, rel)
+    if not d.is_dir():
+        return []
+    out = []
+    for f in sorted(d.glob("*.md"), reverse=True):
+        if _STAMP.match(f.stem):
+            out.append({"id": f.stem, "size": f.stat().st_size})
+    return out
+
+
+def history_read(root: Path, rel: str, sid: str) -> str:
+    if not _STAMP.match(sid):
+        raise Fehler("Unbekannte Fassung.")
+    f = _history_dir(root, rel) / f"{sid}.md"
+    if not f.is_file():
+        raise NichtGefunden("Diese Fassung gibt es nicht mehr.")
+    return f.read_text("utf-8", "replace")
+
+
+def history_restore(root: Path, rel: str, sid: str) -> int:
+    text = history_read(root, rel, sid)
+    return write(root, rel, text, snapshot="always")
+
+
+# --- Papierkorb -------------------------------------------------------------------
+
+def trash_list(root: Path) -> list[dict]:
+    base = root / TRASH
+    out = []
+    if not base.is_dir():
+        return out
+    for stamp_dir in sorted(base.iterdir(), reverse=True):
+        if not stamp_dir.is_dir() or not _STAMP.match(stamp_dir.name):
+            continue
+        pages = []
+        for dirpath, _dirs, files in os.walk(stamp_dir):
+            for f in files:
+                if f.endswith(".md"):
+                    pages.append(Path(dirpath, f).relative_to(stamp_dir).as_posix())
+        page_set = set(pages)
+        for p in sorted(pages):
+            parts = p[:-3].split("/")
+            if any("/".join(parts[:i]) + ".md" in page_set for i in range(1, len(parts))):
+                continue  # Unterseite einer gelöschten Seite
+            subs = sum(1 for x in pages if x.startswith(p[:-3] + "/"))
+            out.append({"id": f"{stamp_dir.name}/{p}", "path": p, "title": title_of(p),
+                        "deleted": stamp_dir.name, "subpages": subs})
+    return out
+
+
+def _trash_entry(root: Path, tid: str) -> tuple[Path, str]:
+    stamp, _, rel = tid.partition("/")
+    if not _STAMP.match(stamp):
+        raise Fehler("Unbekannter Eintrag.")
+    rel = clean_rel(rel)
+    src = root / TRASH / stamp / rel
+    if not src.is_file():
+        raise NichtGefunden("Diesen Eintrag gibt es nicht mehr.")
+    return src, rel
+
+
+def trash_restore(root: Path, tid: str) -> str:
+    with lock:
+        src, rel = _trash_entry(root, tid)
+        parent = posixpath.dirname(rel)
+        d = root / parent if parent else root
+        make_dirs(d)
+        name = _unique(d, title_of(rel))
+        new_rel = f"{parent}/{name}.md" if parent else f"{name}.md"
+        os.rename(src, root / new_rel)
+        if src.with_suffix("").is_dir():
+            os.rename(src.with_suffix(""), (root / new_rel).with_suffix(""))
+        _cleanup_empty(src.parent, root / TRASH)
+        invalidate()
+        return new_rel
+
+
+def trash_purge(root: Path, tid: str | None = None) -> None:
+    with lock:
+        if tid is None:
+            shutil.rmtree(root / TRASH, ignore_errors=True)
+            return
+        src, _rel = _trash_entry(root, tid)
+        if src.with_suffix("").is_dir():
+            shutil.rmtree(src.with_suffix(""), ignore_errors=True)
+        src.unlink(missing_ok=True)
+        _cleanup_empty(src.parent, root / TRASH)
+
+
+def _cleanup_empty(d: Path, stop: Path) -> None:
+    while d != stop and stop in d.parents:
+        try:
+            d.rmdir()
+        except OSError:
+            return
+        d = d.parent
+
+
+# --- Wikilink auflösen (für die Oberfläche) ---------------------------------------
+
+def resolve_wiki(root: Path, from_rel: str, target: str) -> str | None:
+    return FileIndex(all_files(root)).resolve(clean_rel(from_rel), target)
+
+
+def short_link(root: Path, rel: str) -> str:
+    return FileIndex(all_files(root)).short_name(clean_rel(rel))
