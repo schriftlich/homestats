@@ -76,6 +76,20 @@ TOOLS = [
 ]
 
 
+
+WOCHENANSICHT = (
+    "Seiten mit „ansicht: woche“ im Kopf zeigt die App grafisch als Wochenplan (Reiter Plan/Text). "
+    "Kopf: ansicht: woche; bereiche: [Name Farbe, …] (Farben: blau grün violett orange türkis rosa gelb braun rot grau; "
+    "Farbe weglassen = automatisch); optional soll: [Name 36-40, …] (Wochenstunden, für die Stundenbilanz). "
+    "Wochenraster = Tabelle mit erster Spalte „Zeit“ und je einer Spalte pro Tag (Mo … So). "
+    "Zeit als „08:00–12:00“ (Ende weglassen = bis zur nächsten Zeile). Zelle = „Bereich“ oder „Bereich: Titel“ "
+    "(z. B. „Familie: Andacht“); leere Zelle = frei. Gleicher Text in direkt aufeinanderfolgenden Zeilen "
+    "wird ein durchgehender Block. Zeilen dürfen sich zeitlich überschneiden, aber pro Tag nur eine Zelle belegen. "
+    "Kette = Tabelle „| Tag | Blöcke |“, Blöcke durch Komma getrennt, freier Tag = „—“. "
+    "Blöcke-Liste = Tabelle mit erster Spalte „Block“ und Spalte „Bereich“ (färbt die Ketten-Kärtchen). "
+    "Überschriften und Text dazwischen sind erlaubt. Die Tabellen nicht in Code-Blöcke setzen."
+)
+
 def _tree_text(nodes, depth=0) -> list[str]:
     out = []
     for n in nodes:
@@ -128,6 +142,7 @@ def call(name: str, args: dict) -> dict:
                 "unterseiten": "Unterseiten von „A.md“ liegen im Ordner „A/“",
                 "eigenschaften": "Optional als YAML-Frontmatter am Seitenanfang (---\\nstatus: offen\\n---), wie in Obsidian. "
                                  "Beim Ändern einer Seite den Kopf vollständig erhalten.",
+                "wochenansicht": WOCHENANSICHT,
             },
             "seitenbaum": "\n".join(_tree_text(vault.tree(root))),
             "tags": [t["tag"] for t in vault.all_tags(root)[:40]],

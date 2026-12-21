@@ -1,14 +1,4 @@
-- Obsidian-Links [[Seite]] und eingebettete Bilder ![[bild.png]] funktionieren und lassen sich anklicken; fehlende Seiten können direkt angelegt werden
-- Eigenschaften als einfaches Formular: Text, Datum, Häkchen und Schlagwörter direkt bearbeiten
-- Ordner als Tabelle: Klick auf einen Ordner zeigt alle Seiten mit ihren Eigenschaften, sortier- und filterbar
-- Vorlagen: Seiten mit „Vorlage“ im Namen oder im Ordner „Vorlagen“ stehen beim Anlegen zur Auswahl
-- Frühere Fassungen: automatische Sicherungen ansehen und wiederherstellen (Menü ⋯)
-- Papierkorb in der App: gelöschte Seiten zurückholen oder endgültig löschen
-- Schnellnotiz-Knopf: Gedanke tippen, landet mit Uhrzeit im Eingang
-- Tagesnotiz zeigt oben die heute fälligen und überfälligen Aufgaben
-- Schlagwörter in der Seitenleiste, Suche mit #schlagwort
-- Favoriten (Stern oben rechts) und „Zuletzt geöffnet“ auf der Startseite
-- Seitenleiste in der Breite verstellbar, lange Titel brechen um
-- Gliederung der Überschriften am Rand (breite Bildschirme) bzw. im Menü ⋯
-- Als App auf den Home-Bildschirm legbar (iPhone/iPad: Teilen → Zum Home-Bildschirm)
-- KI-Zugang: Suche nach Schlagwörtern und Eigenschaften
+- Neue Plan-Ansicht für Wochenpläne: Seiten mit „ansicht: woche“ im Kopf erscheinen als farbiges Wochenraster mit Legende, Stundenbilanz, Kette und Block-Kärtchen – Umschalten zwischen „Plan“ und „Text“ oben auf der Seite
+- Auf dem Handy ein Tag zum Antippen (Mo–So), am Desktop die ganze Woche; heutiger Tag und aktuelle Uhrzeit sind markiert
+- Drucken auf A4 quer direkt aus der Plan-Ansicht
+- Die KI kennt das Format über den KI-Zugang (Regel „wochenansicht“)

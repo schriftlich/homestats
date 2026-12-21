@@ -81,6 +81,7 @@ def test_mcp(client):
     call(client, token, "aufgabe_abhaken", pfad=p, zeile=1, text="Milch 📅 2000-01-01")
     assert call(client, token, "aufgaben")["structuredContent"]["anzahl"] == 0
     ueber = call(client, token, "ueberblick")["structuredContent"]
+    assert "ansicht: woche" in ueber["regeln"]["wochenansicht"]
     assert "Eingang.md" in ueber["seitenbaum"]
     err = call(client, token, "seite_lesen", pfad="gibtsnicht.md")
     assert err["isError"] is True

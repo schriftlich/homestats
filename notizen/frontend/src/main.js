@@ -4,6 +4,7 @@ import { createEditor } from './editor.js';
 import * as fm from './frontmatter.js';
 import { renderProps as propsForm } from './props.js';
 import { fromEditor, toEditor, wikiTarget } from './wikilinks.js';
+import { isPlan, renderPlan } from './plan.js';
 import { ancestors, encodePath, isExternal, relHref, resolveHref, titleOf } from './paths.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -247,8 +248,7 @@ async function openPage(path, { keepScroll = false } = {}) {
   renderFavButton();
   rememberRecent(page.path);
   await mountEditor(toEditor(parts.body));
-  renderOutline();
-  renderTodayBox(page.path).catch(() => {});
+  applyMode();
   $('#main').scrollTop = scroll;
   setStatus('');
 }
@@ -318,12 +318,7 @@ async function save() {
     return save();
   }
   const page = state.page;
-  let body = page.body;
-  if (page.bodyEdited) {
-    body = fromEditor(state.editor.getMarkdown());
-    if (page.lead && !/^\s/.test(body)) body = page.lead + body;
-  }
-  const content = page.head + body;
+  const content = currentContent(page);
   state.dirty = false;
   if (content === page.saved) {
     setStatus('');
@@ -351,6 +346,50 @@ async function save() {
   })();
   return state.saving;
 }
+
+function currentBody(page) {
+  let body = page.body;
+  if (page.bodyEdited && state.editor) {
+    body = fromEditor(state.editor.getMarkdown());
+    if (page.lead && !/^\s/.test(body)) body = page.lead + body;
+  }
+  return body;
+}
+const currentContent = (page) => page.head + currentBody(page);
+
+// --- Plan-Ansicht (Seiten mit „ansicht: woche“) -------------------------------------
+
+const planModes = new Map(); // Pfad → 'plan' | 'text' (für diese Sitzung)
+
+function applyMode() {
+  const page = state.page;
+  const yaml = page ? fm.split(page.head).yaml : null;
+  const plan = !!page && isPlan(yaml);
+  const mode = plan ? planModes.get(page.path) || 'plan' : 'text';
+  $('#ansicht').hidden = !plan;
+  $('#ansicht').querySelectorAll('button').forEach((b) => b.classList.toggle('aktiv', b.dataset.modus === mode));
+  document.body.classList.toggle('planmodus', mode === 'plan');
+  const showPlan = mode === 'plan';
+  $('#plan').hidden = !showPlan;
+  $('#editor').hidden = showPlan;
+  if (showPlan) {
+    $('#props').hidden = true;
+    $('#today-box').hidden = true;
+    $('#outline').hidden = true;
+    renderPlan($('#plan'), yaml, currentBody(page), el);
+  } else {
+    $('#plan').replaceChildren();
+    renderProps();
+    renderOutline();
+    renderTodayBox(page?.path).catch(() => {});
+  }
+}
+$('#ansicht').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-modus]');
+  if (!b || !state.page) return;
+  planModes.set(state.page.path, b.dataset.modus);
+  applyMode();
+});
 
 async function flushSave() {
   try {
