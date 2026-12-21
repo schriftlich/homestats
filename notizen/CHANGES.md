@@ -1,5 +1,3 @@
-- Passwörter pro Person: Niemand sonst kommt an deine Notizen, auch nicht über ein anderes Gerät
-- Eigene Anmeldung statt Umbrel-Anmeldung (wie bei Tagesform): Die Home-Bildschirm-App auf iPhone und iPad startet damit ohne Safari-Leiste
-- Beim ersten Öffnen mit dem Umbrel-Standardpasswort anmelden (Rechtsklick auf das App-Symbol), dann das eigene Passwort festlegen; es hilft auch bei vergessenem Passwort
-- Geschützte Personen kann nur die Person selbst umbenennen, entfernen oder ihr Passwort ändern; neue Personen bekommen beim Anlegen ein Passwort
-- „Abmelden“ im Personen-Menü oben in der Seitenleiste, praktisch für gemeinsam genutzte Geräte
+- Notizen läuft jetzt ohne Umbrel-Anmeldung, mit eigener Anmeldung pro Person: Die Home-Bildschirm-App auf iPhone und iPad startet damit ohne Safari-Leiste
+- Beim ersten Öffnen mit dem Umbrel-Standardpasswort anmelden (Rechtsklick auf das App-Symbol), dann das eigene Passwort festlegen; das Standardpasswort hilft auch bei vergessenem Passwort
+- Passwörter pro Person, geschützte Personen kann nur die Person selbst ändern, „Abmelden“ im Personen-Menü
