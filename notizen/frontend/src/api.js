@@ -64,6 +64,11 @@ export const api = {
     fd.append('file', file);
     return request('POST', 'api/upload', fd);
   },
+  persons: () => request('GET', 'api/personen'),
+  addPerson: (name, notes_dir) => request('POST', 'api/personen', { name, notes_dir }),
+  choosePerson: (id) => request('POST', 'api/person/waehlen', { id }),
+  renamePerson: (id, name) => request('POST', 'api/person/umbenennen', { id, name }),
+  deletePerson: (id) => request('DELETE', 'api/personen/' + encodeURIComponent(id)),
   folders: (path) => request('GET', 'api/folders' + q({ path })),
   settings: (body) => request('POST', 'api/settings', body),
   tokens: () => request('GET', 'api/tokens'),

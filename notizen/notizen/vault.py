@@ -961,6 +961,9 @@ def _snapshot(root: Path, rel: str, path: Path, force: bool = False) -> None:
             return
         make_dirs(d)
         stamp = datetime.now().strftime("%Y-%m-%d %H-%M-%S-%f")[:-3]
+        while (d / f"{stamp}.md").exists():  # nie eine Sicherung überschreiben
+            time.sleep(0.002)
+            stamp = datetime.now().strftime("%Y-%m-%d %H-%M-%S-%f")[:-3]
         shutil.copyfile(path, d / f"{stamp}.md")
         fix_owner(d / f"{stamp}.md")
         for old in existing[: max(0, len(existing) + 1 - HISTORY_KEEP)]:

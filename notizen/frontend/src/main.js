@@ -20,6 +20,10 @@ const el = (tag, attrs = {}, ...children) => {
   return e;
 };
 
+// Pro Person getrennt: aufgeklappte Ordner und zuletzt geöffnete Seiten
+let personKey = '';
+const pkey = (name) => `notizen.${name}${personKey ? '.' + personKey : ''}`;
+
 const state = {
   tree: [],
   page: null, // {path, mtime, saved}
@@ -86,7 +90,7 @@ async function onRoute() {
 // --- Seitenbaum ---------------------------------------------------------------
 
 function saveExpanded() {
-  localStorage.setItem('notizen.expanded', JSON.stringify([...state.expanded]));
+  localStorage.setItem(pkey('expanded'), JSON.stringify([...state.expanded]));
 }
 
 async function loadTree() {
@@ -1051,9 +1055,71 @@ async function openSettings() {
   }
   renderTokens();
 
+  const personBox = el('div', { class: 'personen' });
+  async function renderPersons() {
+    const { personen, aktuell } = await api.persons();
+    const neuName = el('input', { type: 'text', placeholder: 'Name, z. B. Anna' });
+    personBox.replaceChildren(
+      el('ul', {}, personen.map((p) => el('li', {},
+        el('span', { class: 'avatar' }, p.name.slice(0, 1).toUpperCase()),
+        el('span', { class: 'person-info' }, el('strong', {}, p.name, p.id === aktuell ? el('small', { class: 'leise' }, ' (du auf diesem Gerät)') : ''),
+          el('small', { class: 'leise' }, p.notes_dir)),
+        el('span', { class: 'zeile' },
+          p.id !== aktuell ? el('button', { type: 'button', class: 'klein', onclick: () => choosePerson(p.id) }, 'Wechseln') : '',
+          el('button', { type: 'button', class: 'klein', onclick: async () => {
+            const input = el('input', { type: 'text', value: p.name });
+            const ok = await dialog({ title: 'Umbenennen', body: input,
+              buttons: [{ label: 'Abbrechen', value: false }, { label: 'Speichern', value: true, primary: true }],
+              onOpen: () => input.select() });
+            if (!ok) return openSettings().catch(fail);
+            try {
+              await api.renamePerson(p.id, input.value);
+              state.info = await api.state();
+              renderPersonChip();
+            } catch (e) {
+              fail(e);
+            }
+            openSettings().catch(fail);
+          } }, 'Umbenennen'),
+          personen.length > 1 ? el('button', { type: 'button', class: 'klein gefahr', onclick: async () => {
+            const ok = await dialog({
+              title: `„${p.name}“ entfernen?`,
+              body: el('p', {}, `Die Person und ihre KI-Zugänge werden entfernt. Die Notizen im Ordner „${p.notes_dir}“ bleiben erhalten und lassen sich über die Dateien-App weiter öffnen.`),
+              buttons: [{ label: 'Abbrechen', value: false }, { label: 'Entfernen', value: true, danger: true }],
+            });
+            if (ok) {
+              try {
+                await api.deletePerson(p.id);
+                if (p.id === aktuell) return choosePerson(personen.find((x) => x.id !== p.id).id);
+                state.info = await api.state();
+                renderPersonChip();
+              } catch (e) {
+                fail(e);
+              }
+            }
+            openSettings().catch(fail);
+          } }, 'Entfernen') : '')))),
+      el('div', { class: 'zeile' }, neuName, el('button', { type: 'button', onclick: async () => {
+        try {
+          const p = await api.addPerson(neuName.value, null);
+          toast(`„${p.name}“ angelegt – Ordner ${p.notes_dir}`);
+          state.info = await api.state();
+          renderPersonChip();
+          renderPersons();
+        } catch (e) {
+          fail(e);
+        }
+      } }, 'Person hinzufügen')),
+      el('p', { class: 'leise klein' }, 'Jede Person hat ihren eigenen Notizen-Ordner, Eingang, Favoriten und eigene KI-Zugänge. Neue Personen bekommen den Ordner „Documents/Notizen-Name“ – in der Umbrel-Dateien-App kannst du ihn mit dem passenden Umbrel-Benutzer teilen.'),
+    );
+  }
+  renderPersons().catch(fail);
+  const wer = s.personen?.length > 1 ? ` von ${s.person.name}` : '';
+
   const body = el('div', { class: 'einstellungen' },
+    el('section', {}, el('h3', {}, 'Personen'), personBox),
     el('section', {},
-      el('h3', {}, 'Notizen-Ordner'),
+      el('h3', {}, 'Notizen-Ordner' + wer),
       el('div', { class: 'zeile' }, ordnerText, el('button', { type: 'button', onclick: () => {
         browser.hidden = !browser.hidden;
         if (!browser.hidden) browse(chosen.split('/').slice(0, -1).join('/'));
@@ -1064,7 +1130,7 @@ async function openSettings() {
       el('h3', {}, 'Schnellnotizen'),
       el('label', {}, 'Eingangsseite (für unsortierte Notizen der KI)', inbox),
       el('label', {}, 'Ordner für Tagesnotizen', journal)),
-    el('section', {}, el('h3', {}, 'KI-Zugang (MCP)'), tokenBox),
+    el('section', {}, el('h3', {}, 'KI-Zugang (MCP)' + wer), tokenBox),
     el('p', { class: 'leise klein' }, `Version ${s.version}`),
   );
 
@@ -1089,20 +1155,20 @@ $('#settings-btn').addEventListener('click', () => openSettings().catch(fail));
 
 function rememberRecent(path) {
   state.recent = [path, ...state.recent.filter((p) => p !== path)].slice(0, 8);
-  localStorage.setItem('notizen.recent', JSON.stringify(state.recent));
+  localStorage.setItem(pkey('recent'), JSON.stringify(state.recent));
 }
 
 function forgetRecent(path) {
   const dir = path.slice(0, -3) + '/';
   state.recent = state.recent.filter((p) => p !== path && !p.startsWith(dir));
-  localStorage.setItem('notizen.recent', JSON.stringify(state.recent));
+  localStorage.setItem(pkey('recent'), JSON.stringify(state.recent));
 }
 
 function renameRecent(oldPath, newPath) {
   const oldDir = oldPath.slice(0, -3);
   state.recent = state.recent.map((p) => (p === oldPath ? newPath
     : p.startsWith(oldDir + '/') ? newPath.slice(0, -3) + p.slice(oldDir.length) : p));
-  localStorage.setItem('notizen.recent', JSON.stringify(state.recent));
+  localStorage.setItem(pkey('recent'), JSON.stringify(state.recent));
 }
 
 async function setFavorite(path, on) {
@@ -1632,6 +1698,24 @@ async function init() {
     fail(e);
     return;
   }
+  if (state.info.waehlen) {
+    showPersonPicker();
+    return;
+  }
+  const pid = state.info.person?.id || '';
+  if (pid !== personKey) {
+    // Erste Person übernimmt die bisherigen (gerätweiten) Werte
+    if (state.info.personen?.[0]?.id === pid && !localStorage.getItem(`notizen.expanded.${pid}`)) {
+      for (const k of ['expanded', 'recent']) {
+        const old = localStorage.getItem(`notizen.${k}`);
+        if (old) localStorage.setItem(`notizen.${k}.${pid}`, old);
+      }
+    }
+    personKey = pid;
+    state.expanded = new Set(JSON.parse(localStorage.getItem(pkey('expanded')) || '[]'));
+    state.recent = JSON.parse(localStorage.getItem(pkey('recent')) || '[]');
+  }
+  renderPersonChip();
   const b = $('#banner');
   if (state.info.fehler) {
     b.hidden = false;
@@ -1641,6 +1725,51 @@ async function init() {
   await loadTree();
   await onRoute();
 }
+
+// --- Personen ------------------------------------------------------------------------------
+
+function showPersonPicker() {
+  document.body.classList.add('personwahl');
+  $('#personwahl')?.remove();
+  const box = el('div', { id: 'personwahl' },
+    el('div', { class: 'personwahl-karte' },
+      el('img', { src: 'icon.svg', alt: '' }),
+      el('h1', {}, 'Wer schreibt hier?'),
+      el('p', { class: 'leise' }, 'Dieses Gerät merkt sich die Wahl. Wechseln geht jederzeit über die Seitenleiste.'),
+      el('div', { class: 'personwahl-liste' }, (state.info.personen || []).map((p) => el('button', {
+        type: 'button', onclick: () => choosePerson(p.id),
+      }, el('span', { class: 'avatar' }, p.name.slice(0, 1).toUpperCase()), p.name)))));
+  document.body.append(box);
+}
+
+async function choosePerson(id) {
+  await flushSave();
+  try {
+    await api.choosePerson(id);
+  } catch (e) {
+    fail(e);
+    return;
+  }
+  if (state.display) exitDisplay();
+  location.hash = '';
+  location.reload();
+}
+
+function renderPersonChip() {
+  const leute = state.info?.personen || [];
+  const chip = $('#person-chip');
+  chip.hidden = leute.length < 2;
+  if (chip.hidden) return;
+  const name = state.info.person?.name || '';
+  chip.replaceChildren(el('span', { class: 'avatar' }, name.slice(0, 1).toUpperCase()), el('span', {}, name), el('span', { class: 'leise' }, '▾'));
+}
+$('#person-chip').addEventListener('click', (e) => {
+  const cur = state.info?.person?.id;
+  showMenu(e.currentTarget, [
+    ...(state.info?.personen || []).filter((p) => p.id !== cur).map((p) => ({ label: `Zu „${p.name}“ wechseln`, run: () => choosePerson(p.id) })),
+    { label: 'Personen verwalten …', run: () => openSettings().catch(fail) },
+  ]);
+});
 
 window.addEventListener('hashchange', () => onRoute().catch(fail));
 init();

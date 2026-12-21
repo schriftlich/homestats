@@ -132,6 +132,7 @@ def call(name: str, args: dict) -> dict:
         pages = vault.all_pages(root)
         return {
             "heute": date.today().isoformat(),
+            "person": s["person"]["name"],
             "seiten_anzahl": len(pages),
             "eingang": inbox,
             "tagesnotizen": vault.journal_rel(s["journal"], date.today()),

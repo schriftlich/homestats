@@ -16,6 +16,34 @@ VERSION = os.environ.get("NOTIZEN_VERSION", "dev")
 
 app = FastAPI(title="Notizen", docs_url=None, redoc_url=None, openapi_url=None)
 
+PERSON_COOKIE = "notizen_person"
+
+
+class PersonMiddleware:
+    """Merkt sich pro Anfrage, welche Person (Cookie des Geräts) gerade arbeitet."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        pid = None
+        for k, v in scope.get("headers", []):
+            if k == b"cookie":
+                for part in v.decode("latin-1").split(";"):
+                    name, _, val = part.strip().partition("=")
+                    if name == PERSON_COOKIE:
+                        pid = val.strip() or None
+        token = config.set_person(pid)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            config.reset_person(token)
+
+
+app.add_middleware(PersonMiddleware)
+
 
 # --- Fehler ----------------------------------------------------------------
 
@@ -59,8 +87,45 @@ def state():
     except config.OrtFehler as e:
         fehler = str(e)
     today = vault.journal_rel(s["journal"], date.today())
+    leute = config.personen()
+    chosen = config.person_known(config._person.get())
     return {"notes_dir": s["notes_dir"], "fehler": fehler, "version": VERSION,
-            "inbox": s["inbox"], "journal": s["journal"], "today": today, "favorites": s["favorites"]}
+            "inbox": s["inbox"], "journal": s["journal"], "today": today, "favorites": s["favorites"],
+            "person": s["person"], "personen": [{"id": p["id"], "name": p["name"]} for p in leute],
+            "waehlen": len(leute) > 1 and not chosen}
+
+
+# --- Personen ------------------------------------------------------------------
+
+@app.get("/api/personen")
+def personen_liste():
+    return {"personen": config.personen(), "aktuell": config.load()["person"]["id"]}
+
+
+@app.post("/api/personen")
+def person_neu(name: str = Body(...), notes_dir: str | None = Body(None)):
+    return config.add_person(name, notes_dir or None)
+
+
+@app.post("/api/person/waehlen")
+def person_waehlen(id: str = Body(..., embed=True)):
+    if not config.person_known(id):
+        raise config.OrtFehler("Diese Person gibt es nicht.")
+    resp = JSONResponse({"ok": True})
+    resp.set_cookie(PERSON_COOKIE, id, max_age=10 * 365 * 24 * 3600, httponly=True, samesite="lax")
+    return resp
+
+
+@app.post("/api/person/umbenennen")
+def person_umbenennen(id: str = Body(...), name: str = Body(...)):
+    config.rename_person(id, name)
+    return {"ok": True}
+
+
+@app.delete("/api/personen/{pid}")
+def person_loeschen(pid: str):
+    config.delete_person(pid)
+    return {"ok": True}
 
 
 @app.get("/api/tree")
@@ -261,6 +326,7 @@ def settings(notes_dir: str | None = Body(None), mode: str = Body("switch"),
     if notes_dir is not None:
         new = config.normalize(notes_dir)
         if new != s["notes_dir"]:
+            config.check_separate(new, s["person"]["id"])
             new_path = config.ensure(new)
             if mode == "move":
                 old_path = config.notes_root()
@@ -273,7 +339,7 @@ def settings(notes_dir: str | None = Body(None), mode: str = Body("switch"),
 
 @app.get("/api/tokens")
 def tokens():
-    return {"tokens": [{k: t[k] for k in ("id", "name", "created", "last_used")} for t in config.load()["mcp_tokens"]]}
+    return {"tokens": [{k: t[k] for k in ("id", "name", "created", "last_used")} for t in config.tokens()]}
 
 
 @app.post("/api/tokens")
@@ -295,8 +361,10 @@ async def mcp_endpoint(request: Request):
         return JSONResponse({"error": "Browserzugriff nicht erlaubt"}, status_code=403)
     auth = request.headers.get("authorization", "")
     token = auth[7:] if auth.lower().startswith("bearer ") else ""
-    if not token or not config.check_token(token):
+    info = config.check_token(token) if token else None
+    if not info or not config.person_known(info.get("person")):
         return JSONResponse({"error": "unauthorized"}, status_code=401, headers={"WWW-Authenticate": "Bearer"})
+    config.set_person(info["person"])  # die KI arbeitet nur im Ordner ihrer Person
     if request.method != "POST":
         return Response(status_code=405, headers={"Allow": "POST"})
     body = await request.body()

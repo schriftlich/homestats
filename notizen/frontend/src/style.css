@@ -567,3 +567,34 @@ body.anzeige .plan-kopf { margin-bottom: 4px; }
 @media (max-width: 720px) {
   #editor .milkdown .milkdown-table-block th, #editor .milkdown .milkdown-table-block td { padding: 4px 8px; font-size: 14px; }
 }
+
+/* Personen */
+.avatar {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 24px; height: 24px; border-radius: 50%; font-size: 12.5px; font-weight: 700;
+  background: color-mix(in srgb, var(--akzent) 22%, var(--karte)); color: var(--text);
+}
+#person-chip {
+  display: flex; align-items: center; gap: 8px; border: 1px solid var(--linie); background: var(--karte);
+  border-radius: 9px; padding: 4px 10px 4px 5px; margin: 0 4px 8px; cursor: pointer; font-size: 14px; text-align: left;
+}
+#person-chip[hidden] { display: none; }
+#person-chip span:nth-child(2) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#person-chip:hover { border-color: var(--akzent); }
+body.personwahl #app { visibility: hidden; }
+#personwahl { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; background: var(--bg); padding: 20px; }
+.personwahl-karte { text-align: center; max-width: 420px; width: 100%; }
+.personwahl-karte img { width: 56px; height: 56px; }
+.personwahl-karte h1 { font-family: Georgia, 'Iowan Old Style', serif; font-weight: 600; margin: 10px 0 4px; }
+.personwahl-liste { display: flex; flex-direction: column; gap: 8px; margin-top: 20px; }
+.personwahl-liste button {
+  display: flex; align-items: center; gap: 12px; padding: 12px 16px; border: 1px solid var(--linie); border-radius: 12px;
+  background: var(--karte); cursor: pointer; font-size: 17px; text-align: left;
+}
+.personwahl-liste button:hover { border-color: var(--akzent); }
+.personwahl-liste .avatar { width: 34px; height: 34px; font-size: 15px; }
+.personen ul { list-style: none; margin: 0 0 10px; padding: 0; }
+.personen li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--linie); flex-wrap: wrap; }
+.person-info { flex: 1; min-width: 140px; display: flex; flex-direction: column; }
+.person-info small { word-break: break-all; }
+.personen li .zeile { gap: 6px; }

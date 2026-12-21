@@ -133,3 +133,66 @@ def test_mcp_filters(client):
     assert call(client, token, "seite_lesen", pfad="B.md")["structuredContent"]["eigenschaften"] == {"status": "fertig"}
     call(client, token, "seite_schreiben", pfad="B.md", inhalt="neu")
     assert len(client.get("/api/history", params={"path": "B.md"}).json()["items"]) == 1
+
+
+def test_personen_getrennt(client):
+    import json
+    # Alte Einstellungen (vor den Personen) werden die erste Person
+    (client.tmp / "data").mkdir(exist_ok=True)
+    (client.tmp / "data/settings.json").write_text(json.dumps({
+        "notes_dir": "Home/Documents/Alt", "inbox": "Post", "favorites": ["X.md"],
+        "mcp_tokens": [{"id": "t1", "name": "KI", "hash": "0" * 64, "created": 1, "last_used": None}]}))
+    s = client.get("/api/state").json()
+    assert s["notes_dir"] == "Home/Documents/Alt" and s["inbox"] == "Post" and s["favorites"] == ["X.md"]
+    assert len(s["personen"]) == 1 and s["waehlen"] is False
+    ich = s["person"]["id"]
+    saved = json.loads((client.tmp / "data/settings.json").read_text())
+    assert "notes_dir" not in saved and saved["mcp_tokens"][0]["person"] == ich
+
+    # Zweite Person mit eigenem Ordner; derselbe Ordner wird abgelehnt
+    assert client.post("/api/personen", json={"name": "Anna", "notes_dir": "Home/Documents/Alt/Sub"}).status_code == 503
+    anna = client.post("/api/personen", json={"name": "Anna"}).json()
+    assert anna["notes_dir"] == "Home/Documents/Notizen-Anna"
+    assert client.post("/api/personen", json={"name": "anna"}).status_code == 503
+
+    # Ohne Wahl auf dem Gerät: Auswahl nötig
+    client.cookies.clear()
+    assert client.get("/api/state").json()["waehlen"] is True
+
+    # Anna wählen: eigene Seiten, eigene Tokens
+    assert client.post("/api/person/waehlen", json={"id": anna["id"]}).status_code == 200
+    s = client.get("/api/state").json()
+    assert s["person"]["name"] == "Anna" and s["waehlen"] is False and s["favorites"] == []
+    client.post("/api/page", json={"title": "Annas Seite"})
+    assert (client.tmp / "home/Documents/Notizen-Anna/Annas Seite.md").exists()
+    assert client.get("/api/tokens").json()["tokens"] == []
+    token_anna = client.post("/api/tokens", json={"name": "Annas KI"}).json()["token"]
+    client.post("/api/favorites", json={"path": "Annas Seite.md", "on": True})
+
+    # Zurück zu mir: Annas Seite, Favoriten und Token sind nicht sichtbar
+    client.post("/api/person/waehlen", json={"id": ich})
+    s = client.get("/api/state").json()
+    assert s["favorites"] == ["X.md"]
+    assert all(p["path"] != "Annas Seite.md" for p in client.get("/api/pages").json()["pages"])
+    assert [t["name"] for t in client.get("/api/tokens").json()["tokens"]] == ["KI"]
+    token_ich = client.post("/api/tokens", json={"name": "Atlas"}).json()["token"]
+
+    # Die KI arbeitet im Ordner ihrer Person – egal welches Cookie gesetzt ist
+    client.cookies.clear()
+    seiten = call(client, token_anna, "ueberblick")["structuredContent"]["seitenbaum"]
+    assert "Annas Seite" in seiten
+    call(client, token_ich, "notiz_erfassen", text="Milch")
+    assert (client.tmp / "home/Documents/Alt/Post.md").exists()
+    assert not (client.tmp / "home/Documents/Notizen-Anna/Post.md").exists()
+
+    # Ordnerwechsel in den Ordner einer anderen Person wird abgelehnt
+    client.post("/api/person/waehlen", json={"id": ich})
+    assert client.post("/api/settings", json={"notes_dir": "Home/Documents/Notizen-Anna"}).status_code == 503
+
+    # Person entfernen: ihre Tokens verfallen, Dateien bleiben
+    assert client.delete(f"/api/personen/{anna['id']}").status_code == 200
+    r = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                    headers={"Authorization": f"Bearer {token_anna}"})
+    assert r.status_code == 401
+    assert (client.tmp / "home/Documents/Notizen-Anna/Annas Seite.md").exists()
+    assert client.delete(f"/api/personen/{ich}").status_code == 503  # letzte Person bleibt

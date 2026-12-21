@@ -1,1 +1,4 @@
-- Breite Tabellen im Text-Reiter (z. B. das Wochenraster) werden am Handy nicht mehr buchstabenweise zerquetscht: Spalten behalten ihre Breite, die Tabelle lässt sich seitlich wischen
+- Personen: Jede Person bekommt ihren eigenen Notizen-Ordner, eigene Eingangsseite, Tagesnotizen, Favoriten und eigene KI-Zugänge (Einstellungen → Personen)
+- Auf einem neuen Gerät fragt die App einmal „Wer schreibt hier?“; wechseln geht über den Namen oben in der Seitenleiste
+- Bisherige Notizen und KI-Zugänge gehören automatisch der ersten Person „Ich“ (umbenennbar)
+- Ordner zweier Personen dürfen sich nicht überschneiden, damit nichts durcheinanderläuft
