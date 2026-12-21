@@ -1,3 +1,1 @@
-- App-Symbol für den Home-Bildschirm (iPad/iPhone) und Browser-Tab: Symbole und Manifest sind jetzt auch ohne Umbrel-Anmeldung abrufbar – vorher bekam das iPad stattdessen die Anmeldeseite und zeigte kein Symbol
-- Als Home-Bildschirm-App öffnet sich Notizen dadurch ohne Safari-Leiste
-- Vollbild-Anzeige fordert das Vollbild sofort beim Tippen an (Safari lehnte es vorher teils ab)
+- Breite Tabellen im Text-Reiter (z. B. das Wochenraster) werden am Handy nicht mehr buchstabenweise zerquetscht: Spalten behalten ihre Breite, die Tabelle lässt sich seitlich wischen

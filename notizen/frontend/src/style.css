@@ -559,3 +559,11 @@ body.anzeige .plan-kopf { margin-bottom: 4px; }
   .fokus-uhr strong { font-size: 34px; }
   .plan-knoepfe { display: none; }
 }
+
+/* Tabellen im Editor: Spalten nicht zerquetschen – lieber seitlich wischen */
+#editor .milkdown .milkdown-table-block { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
+#editor .milkdown .milkdown-table-block table { table-layout: auto; width: max-content; min-width: 100%; }
+#editor .milkdown .milkdown-table-block th, #editor .milkdown .milkdown-table-block td { min-width: 5.5em; max-width: 22em; word-break: normal; overflow-wrap: normal; hyphens: manual; }
+@media (max-width: 720px) {
+  #editor .milkdown .milkdown-table-block th, #editor .milkdown .milkdown-table-block td { padding: 4px 8px; font-size: 14px; }
+}
