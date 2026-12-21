@@ -2,7 +2,7 @@ manifestVersion: 1
 id: homestats-notizen
 category: files
 name: Notizen
-version: "0.4.0"
+version: "0.5.0"
 tagline: Schlankes Notion mit reinen Markdown-Dateien auf deinem Umbrel
 icon: https://raw.githubusercontent.com/schriftlich/homestats/main/homestats-notizen/icon.svg
 description: >-
@@ -23,16 +23,13 @@ description: >-
 
   Die Oberfläche ist durch die Umbrel-Anmeldung geschützt, der KI-Zugang durch eigene Tokens.
 releaseNotes: >-
-  - Neue Plan-Ansicht für Wochenpläne: Seiten mit „ansicht: woche“ im Kopf erscheinen als farbiges Wochenraster mit Legende, Stundenbilanz, Kette und Block-Kärtchen – Umschalten zwischen „Plan“ und „Text“ oben auf der Seite
+  - Vollbild-Anzeige: Wochenplan oder jede andere Seite als ruhiges Display, z. B. auf dem iPad am Schreibtisch – mit großer Uhr, „Jetzt“ (mit Restzeit) und „Danach“, heutiger Kette und hervorgehobenem laufenden Block
 
 
-  - Auf dem Handy ein Tag zum Antippen (Mo–So), am Desktop die ganze Woche; heutiger Tag und aktuelle Uhrzeit sind markiert
+  - In der Anzeige bleibt der Bildschirm an, das Raster passt sich der Bildschirmhöhe an und alles aktualisiert sich jede Minute von selbst (auch wenn die KI die Seite ändert)
 
 
-  - Drucken auf A4 quer direkt aus der Plan-Ansicht
-
-
-  - Die KI kennt das Format über den KI-Zugang (Regel „wochenansicht“)
+  - Seitenleiste ein- und ausblenden: Knopf ☰ oben links, « in der Seitenleiste oder Strg+\ – die Einstellung bleibt gespeichert
 
 developer: schriftlich
 website: https://github.com/schriftlich/homestats
