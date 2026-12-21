@@ -72,6 +72,7 @@ async function onRoute() {
   await flushSave();
   const r = route();
   closeSidebar();
+  if (state.display && (r.view !== 'page' || r.path !== state.page?.path)) exitDisplay();
   if (r.view === 'page') await openPage(r.path);
   else if (r.view === 'tasks') await showTasks();
   else if (r.view === 'table') await showTable(r.path);
@@ -376,7 +377,8 @@ function applyMode() {
     $('#props').hidden = true;
     $('#today-box').hidden = true;
     $('#outline').hidden = true;
-    renderPlan($('#plan'), yaml, currentBody(page), el);
+    renderPlan($('#plan'), yaml, currentBody(page), el, { display: state.display, onDisplay: () => enterDisplay() });
+    if (state.display) fitRaster();
   } else {
     $('#plan').replaceChildren();
     renderProps();
@@ -664,6 +666,7 @@ function pageMenu(path, anchor) {
     { label: 'Unterseite anlegen', run: () => newPage(path) },
     { label: 'Unterseiten als Tabelle', run: () => (location.hash = '/t/' + encodePath(path.slice(0, -3))) },
     ...(isOpen ? [{ label: 'Gliederung', run: showOutlineDialog }] : []),
+    ...(isOpen ? [{ label: 'Vollbild-Anzeige', run: () => enterDisplay() }] : []),
     { label: 'Frühere Fassungen …', run: () => showHistory(path) },
     { label: 'Umbenennen', run: async () => {
         if (state.page?.path !== path) go(path);
@@ -1498,7 +1501,120 @@ $('#capture-btn').addEventListener('click', openCapture);
 // --- Mobil: Seitenleiste ein-/ausblenden -------------------------------------------------
 
 const closeSidebar = () => document.body.classList.remove('nav-offen');
-$('#menu-btn').addEventListener('click', () => document.body.classList.toggle('nav-offen'));
+const narrow = () => window.matchMedia('(max-width: 720px)').matches;
+function toggleSidebar() {
+  if (narrow()) {
+    document.body.classList.toggle('nav-offen');
+    return;
+  }
+  const zu = document.body.classList.toggle('nav-zu');
+  localStorage.setItem('notizen.navZu', zu ? '1' : '0');
+  $('#menu-btn').title = zu ? 'Seitenleiste einblenden (Strg+\\)' : 'Seitenleiste ausblenden (Strg+\\)';
+}
+if (localStorage.getItem('notizen.navZu') === '1') document.body.classList.add('nav-zu');
+$('#menu-btn').title = document.body.classList.contains('nav-zu') ? 'Seitenleiste einblenden (Strg+\\)' : 'Seitenleiste ausblenden (Strg+\\)';
+$('#menu-btn').addEventListener('click', toggleSidebar);
+$('#side-close').addEventListener('click', toggleSidebar);
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && (e.key === '\\' || e.code === 'Backslash' || e.code === 'IntlBackslash')) {
+    e.preventDefault();
+    toggleSidebar();
+  }
+  if (e.key === 'Escape' && state.display && !$('#dlg').open) exitDisplay();
+});
+
+// --- Vollbild-Anzeige (z. B. iPad als Wochenplan-Display auf dem Schreibtisch) ------------
+
+let wakeLock = null;
+let displayTimer = null;
+
+async function keepAwake() {
+  try {
+    if (state.display && 'wakeLock' in navigator && document.visibilityState === 'visible') {
+      wakeLock = await navigator.wakeLock.request('screen');
+    }
+  } catch {
+    /* nicht unterstützt oder abgelehnt */
+  }
+}
+
+function fitRaster() {
+  const box = $('#plan .raster-box');
+  if (!box) return;
+  const grid = box.querySelector('.raster');
+  const dauer = +getComputedStyle(grid).getPropertyValue('--dauer') || 0;
+  if (!dauer) return;
+  box.style.removeProperty('--ppm');
+  const top = grid.getBoundingClientRect().top - $('#main').getBoundingClientRect().top + $('#main').scrollTop;
+  const kopf = box.querySelector('.raster-kopf')?.offsetHeight || 30;
+  const avail = window.innerHeight - (top - $('#main').scrollTop) - kopf - 16;
+  const ppm = Math.max(0.45, Math.min(2.2, avail / dauer));
+  box.style.setProperty('--ppm', ppm + 'px');
+}
+
+async function enterDisplay() {
+  if (!state.page) return;
+  await flushSave();
+  state.display = true;
+  document.body.classList.add('anzeige');
+  closeSidebar();
+  const root = document.documentElement;
+  try {
+    if (root.requestFullscreen) await root.requestFullscreen({ navigationUI: 'hide' });
+    else if (root.webkitRequestFullscreen) root.webkitRequestFullscreen();
+  } catch {
+    /* Vollbild nicht erlaubt – die Anzeige funktioniert trotzdem */
+  }
+  keepAwake();
+  applyMode();
+  $('#main').scrollTop = 0;
+  clearInterval(displayTimer);
+  displayTimer = setInterval(refreshDisplay, 60 * 1000);
+}
+
+async function refreshDisplay() {
+  if (!state.display || !state.page || document.hidden) return;
+  try {
+    const { mtime } = await api.meta(state.page.path);
+    if (mtime !== state.page.mtime && !state.dirty && !state.saving) {
+      await openPage(state.page.path, { keepScroll: true });
+      return;
+    }
+  } catch {
+    /* offline: Anzeige trotzdem weiterlaufen lassen */
+  }
+  if (!$('#plan').hidden) {
+    const scroll = $('#main').scrollTop;
+    applyMode();
+    $('#main').scrollTop = scroll;
+  }
+}
+
+function exitDisplay() {
+  if (!state.display) return;
+  state.display = false;
+  document.body.classList.remove('anzeige');
+  clearInterval(displayTimer);
+  wakeLock?.release().catch(() => {});
+  wakeLock = null;
+  const fs = document.fullscreenElement || document.webkitFullscreenElement;
+  if (fs) (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {});
+  applyMode();
+}
+
+$('#anzeige-aus').addEventListener('click', exitDisplay);
+const onFsChange = () => {
+  if (state.display && !(document.fullscreenElement || document.webkitFullscreenElement)) exitDisplay();
+};
+document.addEventListener('fullscreenchange', onFsChange);
+document.addEventListener('webkitfullscreenchange', onFsChange);
+document.addEventListener('visibilitychange', () => {
+  if (state.display && document.visibilityState === 'visible') {
+    keepAwake();
+    refreshDisplay();
+  }
+});
+window.addEventListener('resize', () => state.display && fitRaster());
 $('#backdrop').addEventListener('click', closeSidebar);
 
 // --- Start -----------------------------------------------------------------------------

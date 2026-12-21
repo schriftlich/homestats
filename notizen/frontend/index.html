@@ -17,7 +17,7 @@
 <body>
   <div id="app">
     <aside id="sidebar">
-      <div class="brand"><img src="icon.svg" alt=""><span>Notizen</span></div>
+      <div class="brand"><img src="icon.svg" alt=""><span>Notizen</span><button id="side-close" type="button" title="Seitenleiste ausblenden" aria-label="Seitenleiste ausblenden">«</button></div>
       <button class="side-btn" id="search-btn" type="button"><span class="ic">⌕</span>Suchen<kbd>Strg K</kbd></button>
       <button class="side-btn" id="today-btn" type="button"><span class="ic">◷</span>Heute</button>
       <button class="side-btn" id="tasks-btn" type="button"><span class="ic">☑</span>Aufgaben</button>
@@ -64,6 +64,7 @@
       <section id="view" hidden></section>
     </main>
   </div>
+  <button id="anzeige-aus" type="button" title="Vollbild beenden (Esc)">✕ Beenden</button>
   <div id="menu" class="popup" hidden></div>
   <dialog id="dlg"></dialog>
   <script type="module" src="/src/main.js"></script>

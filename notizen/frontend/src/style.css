@@ -129,7 +129,15 @@ a.tag:hover, button.tag:hover { color: var(--text); background: var(--linie); }
   position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px;
   padding: 8px 14px; background: var(--bg); min-height: 44px;
 }
-#menu-btn { display: none; border: 0; background: none; font-size: 18px; cursor: pointer; padding: 2px 6px; }
+#menu-btn { border: 0; background: none; font-size: 18px; cursor: pointer; padding: 2px 8px; border-radius: 6px; color: var(--leise); }
+#menu-btn:hover { background: var(--hover); color: var(--text); }
+#side-close { margin-left: auto; border: 0; background: none; cursor: pointer; color: var(--leise); font-size: 17px; padding: 0 7px 2px; border-radius: 6px; line-height: 1.2; }
+#side-close:hover { background: var(--hover); color: var(--text); }
+@media (min-width: 721px) {
+  #sidebar { transition: margin-left .18s ease; }
+  body.nav-zu #sidebar { margin-left: calc(-1 * var(--breite-seite) - 1px); }
+  body.nav-zu #resizer { display: none; }
+}
 #crumbs { flex: 1; min-width: 0; font-size: 13.5px; color: var(--leise); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #crumbs a { color: var(--leise); text-decoration: none; }
 #crumbs a:hover { color: var(--text); }
@@ -482,7 +490,6 @@ body.planmodus #ansicht { margin-left: 24px; }
   #today-box { margin: 0 24px 14px; }
 }
 @media (max-width: 720px) {
-  #menu-btn { display: block; }
   #sidebar {
     position: fixed; inset: 0 auto 0 0; z-index: 30; transform: translateX(-100%); transition: transform .18s;
     width: min(300px, 85vw); padding-top: max(10px, env(safe-area-inset-top));
@@ -509,4 +516,46 @@ body.planmodus #ansicht { margin-left: 24px; }
   .raster-block small { display: none; }
   .raster-block strong { overflow-wrap: anywhere; hyphens: auto; }
   .raster-block.kurz strong { white-space: normal; line-height: 1.1; }
+}
+
+/* Vollbild-Anzeige */
+#anzeige-aus { display: none; }
+body.anzeige #anzeige-aus {
+  display: block; position: fixed; top: max(10px, env(safe-area-inset-top)); right: 12px; z-index: 60;
+  border: 1px solid var(--linie); background: color-mix(in srgb, var(--karte) 85%, transparent); color: var(--leise);
+  border-radius: 9px; padding: 6px 12px; font-size: 13px; cursor: pointer; opacity: .55; transition: opacity .15s;
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+}
+body.anzeige #anzeige-aus:hover { opacity: 1; color: var(--text); }
+body.anzeige #sidebar, body.anzeige #backdrop, body.anzeige .topbar, body.anzeige #ansicht,
+body.anzeige #backlinks, body.anzeige #outline, body.anzeige .plan-bilanz, body.anzeige .plan-knoepfe,
+body.anzeige #props, body.anzeige #banner { display: none !important; }
+body.anzeige #page { padding-top: max(14px, env(safe-area-inset-top)); padding-bottom: 24px; }
+body.anzeige #title { font-size: 22px; padding-right: 130px; }
+body.anzeige.planmodus #page { max-width: none; }
+body.anzeige:not(.planmodus) #page { max-width: 980px; }
+body.anzeige:not(.planmodus) #editor { font-size: 1.12em; }
+body.anzeige .raster-kopf, body.anzeige .raster-ecke { top: 0; }
+body.anzeige .plan-kopf { margin-bottom: 4px; }
+
+.fokus { display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap; margin: 2px 0 12px; }
+.fokus-uhr { display: flex; flex-direction: column; justify-content: center; padding: 4px 18px 4px 2px; min-width: 150px; }
+.fokus-uhr strong { font: 600 44px/1 Georgia, 'Iowan Old Style', serif; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.fokus-uhr span { color: var(--leise); font-size: 14px; margin-top: 4px; }
+.fokus-feld {
+  flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 9px 14px; border-radius: 12px;
+  background: color-mix(in srgb, var(--c, var(--leise)) 16%, var(--karte)); border-left: 5px solid var(--c, var(--linie));
+}
+.fokus-feld small { font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--leise); font-weight: 600; }
+.fokus-feld strong { font-size: 21px; line-height: 1.2; overflow-wrap: anywhere; }
+.fokus-feld span { color: var(--leise); font-size: 13.5px; }
+.fokus-feld.leer { background: var(--seite); }
+.fokus-kette { --c: var(--akzent); background: var(--karte); border: 1px solid var(--linie); border-left: 5px solid var(--akzent); }
+.fokus-kette .kette-chips { flex-direction: row; flex-wrap: wrap; margin-top: 4px; }
+.raster-block.laeuft { box-shadow: 0 0 0 2px var(--c), 0 4px 14px color-mix(in srgb, var(--c) 35%, transparent); z-index: 2; }
+.plan-knoepfe { display: flex; gap: 6px; flex: none; }
+@media (max-width: 720px) {
+  .fokus-uhr { min-width: 0; flex: 1 1 100%; flex-direction: row; align-items: baseline; gap: 10px; padding: 0; }
+  .fokus-uhr strong { font-size: 34px; }
+  .plan-knoepfe { display: none; }
 }

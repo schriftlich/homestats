@@ -1,4 +1,3 @@
-- Neue Plan-Ansicht für Wochenpläne: Seiten mit „ansicht: woche“ im Kopf erscheinen als farbiges Wochenraster mit Legende, Stundenbilanz, Kette und Block-Kärtchen – Umschalten zwischen „Plan“ und „Text“ oben auf der Seite
-- Auf dem Handy ein Tag zum Antippen (Mo–So), am Desktop die ganze Woche; heutiger Tag und aktuelle Uhrzeit sind markiert
-- Drucken auf A4 quer direkt aus der Plan-Ansicht
-- Die KI kennt das Format über den KI-Zugang (Regel „wochenansicht“)
+- Vollbild-Anzeige: Wochenplan oder jede andere Seite als ruhiges Display, z. B. auf dem iPad am Schreibtisch – mit großer Uhr, „Jetzt“ (mit Restzeit) und „Danach“, heutiger Kette und hervorgehobenem laufenden Block
+- In der Anzeige bleibt der Bildschirm an, das Raster passt sich der Bildschirmhöhe an und alles aktualisiert sich jede Minute von selbst (auch wenn die KI die Seite ändert)
+- Seitenleiste ein- und ausblenden: Knopf ☰ oben links, « in der Seitenleiste oder Strg+\ – die Einstellung bleibt gespeichert

@@ -262,7 +262,7 @@ export function renderPlan(box, yaml, body, el, opts = {}) {
       for (const it of d.items) {
         const len = it.end - it.start;
         col.append(el('div', {
-          class: 'raster-block' + (len < 45 ? ' kurz' : ''),
+          class: 'raster-block' + (len < 45 ? ' kurz' : '') + (d.idx === today && it.start <= nowMin && nowMin < it.end ? ' laeuft' : ''),
           style: `${colorStyle(it.area)};top:calc(${it.start - r.from} * var(--ppm));height:calc(${len} * var(--ppm))`,
           title: `${hhmm(it.start)}–${hhmm(it.end)}  ${it.text}`,
         }, el('strong', {}, it.label), el('small', {}, `${hhmm(it.start)}–${hhmm(it.end)}${it.area && it.label !== it.area.name ? ' · ' + it.area.name : ''}`)));
@@ -322,6 +322,34 @@ export function renderPlan(box, yaml, body, el, opts = {}) {
     return out;
   };
 
+  // Kopfzeile der Vollbild-Anzeige: Uhrzeit, jetzt, danach, heute in der Kette
+  function focusBar() {
+    const now = new Date();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const day = rasters.map(({ r }) => r.days.find((d) => d.idx === today)).find(Boolean);
+    const items = day ? day.items : [];
+    const cur = items.find((it) => it.start <= nowMin && nowMin < it.end);
+    const next = items.filter((it) => it.start > nowMin).sort((a, b) => a.start - b.start)[0];
+    const kette = tables.find((t) => t.kind === 'kette');
+    const ketteHeute = kette?.rows.find((r) => dayIndex(r[0] || '') === today);
+    const ketteItems = ketteHeute ? ketteHeute.slice(1).join(',').split(/[,;·\n]+/).map((x) => x.trim()).filter((x) => x && !EMPTY.test(x)) : null;
+    const rest = (m) => {
+      const h = Math.floor(m / 60);
+      return h ? `noch ${h} h ${String(m % 60).padStart(2, '0')} min` : `noch ${m} min`;
+    };
+    const slot = (title, it, extra) => el('div', { class: 'fokus-feld' + (it ? '' : ' leer'), style: it ? colorStyle(it.area) : '' },
+      el('small', {}, title),
+      it ? [el('strong', {}, it.label), el('span', {}, `${hhmm(it.start)}–${hhmm(it.end)}${it.area && it.label !== it.area.name ? ' · ' + it.area.name : ''}${extra ? ' · ' + extra : ''}`)]
+        : el('strong', {}, '—'));
+    return el('div', { class: 'fokus' },
+      el('div', { class: 'fokus-uhr' },
+        el('strong', {}, now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })),
+        el('span', {}, now.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }))),
+      rasters.length ? [slot('Jetzt', cur, cur ? rest(cur.end - nowMin) : ''), slot('Danach', next)] : '',
+      ketteItems ? el('div', { class: 'fokus-feld fokus-kette' }, el('small', {}, 'Heute in der Kette'),
+        ketteItems.length ? el('div', { class: 'kette-chips' }, ketteItems.map(chip)) : el('strong', {}, '—')) : '');
+  }
+
   const content = parts.map((b) => {
     if (b.type === 'heading') return el(b.level <= 2 ? 'h2' : 'h3', { class: 'plan-titel' }, b.text);
     if (b.type === 'text') return renderText(b);
@@ -332,8 +360,11 @@ export function renderPlan(box, yaml, body, el, opts = {}) {
   });
 
   box.replaceChildren(
+    opts.display ? focusBar() : '',
     el('div', { class: 'plan-kopf' }, legend,
-      el('button', { type: 'button', class: 'plan-druck', onclick: () => window.print(), title: 'Drucken (A4 quer)' }, 'Drucken')),
+      el('div', { class: 'plan-knoepfe' },
+        opts.onDisplay ? el('button', { type: 'button', class: 'plan-druck plan-vollbild', onclick: opts.onDisplay, title: 'Als Anzeige im Vollbild' }, '⛶ Vollbild') : '',
+        el('button', { type: 'button', class: 'plan-druck', onclick: () => window.print(), title: 'Drucken (A4 quer)' }, 'Drucken'))),
     bilanz,
     ...content.flat(Infinity),
   );
