@@ -1552,19 +1552,25 @@ function fitRaster() {
   box.style.setProperty('--ppm', ppm + 'px');
 }
 
-async function enterDisplay() {
-  if (!state.page) return;
-  await flushSave();
-  state.display = true;
-  document.body.classList.add('anzeige');
-  closeSidebar();
+function requestFs() {
+  // Muss direkt im Tipp/Klick passieren – nach einem await lehnt Safari ab.
   const root = document.documentElement;
   try {
-    if (root.requestFullscreen) await root.requestFullscreen({ navigationUI: 'hide' });
-    else if (root.webkitRequestFullscreen) root.webkitRequestFullscreen();
+    const r = root.requestFullscreen ? root.requestFullscreen({ navigationUI: 'hide' })
+      : root.webkitRequestFullscreen ? root.webkitRequestFullscreen() : null;
+    r?.catch?.(() => {});
   } catch {
     /* Vollbild nicht erlaubt – die Anzeige funktioniert trotzdem */
   }
+}
+
+async function enterDisplay() {
+  if (!state.page) return;
+  requestFs();
+  state.display = true;
+  document.body.classList.add('anzeige');
+  closeSidebar();
+  await flushSave();
   keepAwake();
   applyMode();
   $('#main').scrollTop = 0;

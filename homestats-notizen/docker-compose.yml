@@ -7,7 +7,9 @@ services:
       APP_HOST: homestats-notizen_web_1
       APP_PORT: 8080
       # Oberfläche hinter der Umbrel-Anmeldung; /mcp prüft eigene Tokens (Einstellungen → KI-Zugang).
-      PROXY_AUTH_WHITELIST: "/mcp"
+      # App-Symbole und Manifest ohne Anmeldung, weil iPad/iPhone sie ohne Cookies abrufen
+      # (sonst kein Symbol und keine Vollbild-App auf dem Home-Bildschirm). Enthalten keine Notizen.
+      PROXY_AUTH_WHITELIST: "/mcp,/manifest.webmanifest,/icon.svg,/icon-32.png,/icon-180.png,/icon-192.png,/icon-512.png,/apple-touch-icon.png,/apple-touch-icon-precomposed.png,/favicon.ico"
 
   web:
     # Wird von .github/workflows/release-notizen.yml beim Release auf Tag + Digest gesetzt.

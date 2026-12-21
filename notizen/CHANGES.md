@@ -1,3 +1,3 @@
-- Vollbild-Anzeige: Wochenplan oder jede andere Seite als ruhiges Display, z. B. auf dem iPad am Schreibtisch – mit großer Uhr, „Jetzt“ (mit Restzeit) und „Danach“, heutiger Kette und hervorgehobenem laufenden Block
-- In der Anzeige bleibt der Bildschirm an, das Raster passt sich der Bildschirmhöhe an und alles aktualisiert sich jede Minute von selbst (auch wenn die KI die Seite ändert)
-- Seitenleiste ein- und ausblenden: Knopf ☰ oben links, « in der Seitenleiste oder Strg+\ – die Einstellung bleibt gespeichert
+- App-Symbol für den Home-Bildschirm (iPad/iPhone) und Browser-Tab: Symbole und Manifest sind jetzt auch ohne Umbrel-Anmeldung abrufbar – vorher bekam das iPad stattdessen die Anmeldeseite und zeigte kein Symbol
+- Als Home-Bildschirm-App öffnet sich Notizen dadurch ohne Safari-Leiste
+- Vollbild-Anzeige fordert das Vollbild sofort beim Tippen an (Safari lehnte es vorher teils ab)

@@ -328,9 +328,20 @@ def manifest():
     return FileResponse(DIST / "manifest.webmanifest", media_type="application/manifest+json")
 
 
+@app.get("/apple-touch-icon.png")
+@app.get("/apple-touch-icon-precomposed.png")
+def apple_touch_icon():
+    return FileResponse(DIST / "icon-180.png", media_type="image/png")
+
+
+@app.get("/favicon.ico")
+def favicon():
+    return FileResponse(DIST / "icon-32.png", media_type="image/png")
+
+
 @app.get("/icon-{size}.png")
 def icon_png(size: int):
-    if size not in (180, 192, 512):
+    if size not in (32, 180, 192, 512):
         raise vault.NichtGefunden("Kein solches Symbol.")
     return FileResponse(DIST / f"icon-{size}.png", media_type="image/png")
 
