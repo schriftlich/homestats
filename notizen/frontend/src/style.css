@@ -310,7 +310,7 @@ dialog.breit { width: min(680px, calc(100vw - 24px)); }
 dialog::backdrop { background: rgba(0, 0, 0, .3); }
 dialog h2 { font-size: 17px; margin: 0 0 12px; }
 dialog h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--leise); margin: 18px 0 8px; }
-dialog input[type=text], dialog input[type=search] {
+dialog input[type=text], dialog input[type=search], dialog input[type=password], .personwahl-pw input {
   width: 100%; padding: 9px 11px; font: inherit; font-size: 16px; color: var(--text);
   background: var(--bg); border: 1px solid var(--linie); border-radius: 9px; outline: none;
 }
@@ -598,3 +598,22 @@ body.personwahl #app { visibility: hidden; }
 .person-info { flex: 1; min-width: 140px; display: flex; flex-direction: column; }
 .person-info small { word-break: break-all; }
 .personen li .zeile { gap: 6px; }
+
+/* Passwörter */
+.personwahl-liste .name { flex: 1; text-align: left; }
+.personwahl-liste .schloss { opacity: .7; }
+.personwahl-pw { display: flex; flex-direction: column; gap: 10px; margin-top: 20px; align-items: stretch; }
+.personwahl-wer { display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 600; font-size: 1.1em; }
+.personwahl-wer .avatar { width: 34px; height: 34px; font-size: 15px; }
+.personwahl-pw input { width: 100%; padding: 11px 12px; font: inherit; font-size: 17px; color: var(--text); text-align: center;
+  background: var(--karte); border: 1px solid var(--linie); border-radius: 12px; outline: none; box-sizing: border-box; }
+.personwahl-pw input:focus { border-color: var(--akzent); }
+.personwahl-pw .zeile { justify-content: center; gap: 8px; }
+.personwahl-pw .fehler { color: var(--rot, #c0392b); margin: 0; min-height: 1.2em; font-size: .9em; }
+.pw-form label { display: block; margin: 10px 0 0; font-size: .9em; }
+.pw-form input { display: block; width: 100%; margin-top: 4px; box-sizing: border-box; }
+.schloss { font-size: .85em; }
+.person-neu { flex-wrap: wrap; }
+.person-neu input { flex: 1 1 160px; min-width: 0; }
+.personwahl-karte details { margin-top: 14px; }
+.personwahl-karte summary { cursor: pointer; }

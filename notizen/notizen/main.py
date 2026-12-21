@@ -14,13 +14,17 @@ BASIS = Path(__file__).parent
 DIST = BASIS / "static" / "dist"
 VERSION = os.environ.get("NOTIZEN_VERSION", "dev")
 
+if os.environ.get("NOTIZEN_EIGENE_ANMELDUNG") == "1" and len(config.setup_code()) < 12:
+    # Ohne Umbrel-Anmeldung nie ungeschützt starten
+    raise SystemExit("SETUP_CODE fehlt oder ist kürzer als 12 Zeichen")
+
 app = FastAPI(title="Notizen", docs_url=None, redoc_url=None, openapi_url=None)
 
 PERSON_COOKIE = "notizen_person"
 
 
 class PersonMiddleware:
-    """Merkt sich pro Anfrage, welche Person (Cookie des Geräts) gerade arbeitet."""
+    """Merkt sich pro Anfrage, welche Person (signiertes Cookie des Geräts) gerade arbeitet."""
 
     def __init__(self, app):
         self.app = app
@@ -30,11 +34,11 @@ class PersonMiddleware:
             return await self.app(scope, receive, send)
         pid = None
         for k, v in scope.get("headers", []):
-            if k == b"cookie":
+            if k == b"cookie" and pid is None:
                 for part in v.decode("latin-1").split(";"):
                     name, _, val = part.strip().partition("=")
-                    if name == PERSON_COOKIE:
-                        pid = val.strip() or None
+                    if name == PERSON_COOKIE and pid is None:
+                        pid = config.person_from_cookie(val.strip().strip('"'))  # erstes gültiges zählt
         token = config.set_person(pid)
         try:
             await self.app(scope, receive, send)
@@ -62,6 +66,16 @@ async def _fehler(request: Request, e: vault.Fehler):
     return JSONResponse({"detail": str(e)}, status_code=400)
 
 
+@app.exception_handler(config.KeinePerson)
+async def _keine_person(request: Request, e: config.KeinePerson):
+    return JSONResponse({"detail": str(e), "waehlen": True}, status_code=401)
+
+
+@app.exception_handler(config.Verboten)
+async def _verboten(request: Request, e: config.Verboten):
+    return JSONResponse({"detail": str(e)}, status_code=403)
+
+
 @app.exception_handler(config.OrtFehler)
 async def _ort(request: Request, e: config.OrtFehler):
     return JSONResponse({"detail": str(e), "ort": True}, status_code=503)
@@ -80,19 +94,23 @@ def healthz():
 
 @app.get("/api/state")
 def state():
-    s = config.load()
+    leute = config.personen()
+    kurz = [{"id": p["id"], "name": p["name"], "geschuetzt": p["geschuetzt"]} for p in leute]
+    try:
+        s = config.load()
+    except config.KeinePerson:
+        return {"waehlen": True, "personen": kurz, "version": VERSION, "strikt": config.strict()}
     try:
         config.notes_root()
         fehler = None
     except config.OrtFehler as e:
         fehler = str(e)
     today = vault.journal_rel(s["journal"], date.today())
-    leute = config.personen()
-    chosen = config.person_known(config._person.get())
     return {"notes_dir": s["notes_dir"], "fehler": fehler, "version": VERSION,
             "inbox": s["inbox"], "journal": s["journal"], "today": today, "favorites": s["favorites"],
-            "person": s["person"], "personen": [{"id": p["id"], "name": p["name"]} for p in leute],
-            "waehlen": len(leute) > 1 and not chosen}
+            "person": s["person"], "personen": kurz, "waehlen": False,
+            "abmelden": config.needs_choice(), "strikt": config.strict(),
+            "passwort_noetig": config.strict() and not any(p["geschuetzt"] for p in kurz if p["id"] == s["person"]["id"])}
 
 
 # --- Personen ------------------------------------------------------------------
@@ -103,17 +121,38 @@ def personen_liste():
 
 
 @app.post("/api/personen")
-def person_neu(name: str = Body(...), notes_dir: str | None = Body(None)):
-    return config.add_person(name, notes_dir or None)
+def person_neu(name: str = Body(...), notes_dir: str | None = Body(None), passwort: str = Body("")):
+    me = config.current()["id"]
+    neu = config.add_person(name, notes_dir or None, passwort)
+    # Wer bisher allein war, hatte kein Cookie: jetzt braucht dieses Gerät eins.
+    resp = _anmelden(config.session_value(me))
+    resp.body = resp.render(neu)
+    resp.headers["content-length"] = str(len(resp.body))
+    return resp
 
 
 @app.post("/api/person/waehlen")
-def person_waehlen(id: str = Body(..., embed=True)):
-    if not config.person_known(id):
-        raise config.OrtFehler("Diese Person gibt es nicht.")
+def person_waehlen(id: str = Body(...), passwort: str = Body("")):
+    return _anmelden(config.login(id, passwort))
+
+
+def _anmelden(value: str) -> JSONResponse:
     resp = JSONResponse({"ok": True})
-    resp.set_cookie(PERSON_COOKIE, id, max_age=10 * 365 * 24 * 3600, httponly=True, samesite="lax")
+    resp.set_cookie(PERSON_COOKIE, value, max_age=10 * 365 * 24 * 3600, httponly=True, samesite="lax")
     return resp
+
+
+@app.post("/api/person/abmelden")
+def person_abmelden():
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(PERSON_COOKIE)
+    return resp
+
+
+@app.post("/api/person/passwort")
+def person_passwort(id: str = Body(...), neu: str = Body(""), alt: str = Body("")):
+    value = config.set_password(id, neu, alt)
+    return _anmelden(value or config.session_value(config.current()["id"]))
 
 
 @app.post("/api/person/umbenennen")

@@ -1,4 +1,5 @@
-- Personen: Jede Person bekommt ihren eigenen Notizen-Ordner, eigene Eingangsseite, Tagesnotizen, Favoriten und eigene KI-Zugänge (Einstellungen → Personen)
-- Auf einem neuen Gerät fragt die App einmal „Wer schreibt hier?“; wechseln geht über den Namen oben in der Seitenleiste
-- Bisherige Notizen und KI-Zugänge gehören automatisch der ersten Person „Ich“ (umbenennbar)
-- Ordner zweier Personen dürfen sich nicht überschneiden, damit nichts durcheinanderläuft
+- Passwörter pro Person: Niemand sonst kommt an deine Notizen, auch nicht über ein anderes Gerät
+- Eigene Anmeldung statt Umbrel-Anmeldung (wie bei Tagesform): Die Home-Bildschirm-App auf iPhone und iPad startet damit ohne Safari-Leiste
+- Beim ersten Öffnen mit dem Umbrel-Standardpasswort anmelden (Rechtsklick auf das App-Symbol), dann das eigene Passwort festlegen; es hilft auch bei vergessenem Passwort
+- Geschützte Personen kann nur die Person selbst umbenennen, entfernen oder ihr Passwort ändern; neue Personen bekommen beim Anlegen ein Passwort
+- „Abmelden“ im Personen-Menü oben in der Seitenleiste, praktisch für gemeinsam genutzte Geräte

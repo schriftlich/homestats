@@ -1059,14 +1059,19 @@ async function openSettings() {
   async function renderPersons() {
     const { personen, aktuell } = await api.persons();
     const neuName = el('input', { type: 'text', placeholder: 'Name, z. B. Anna' });
+    const neuPw = el('input', { type: 'password', autocomplete: 'new-password',
+      placeholder: state.info.strikt ? 'Passwort für die Person' : 'Passwort (freiwillig)' });
     personBox.replaceChildren(
       el('ul', {}, personen.map((p) => el('li', {},
         el('span', { class: 'avatar' }, p.name.slice(0, 1).toUpperCase()),
-        el('span', { class: 'person-info' }, el('strong', {}, p.name, p.id === aktuell ? el('small', { class: 'leise' }, ' (du auf diesem Gerät)') : ''),
+        el('span', { class: 'person-info' }, el('strong', {}, p.name, p.geschuetzt ? el('span', { class: 'schloss', title: 'Mit Passwort geschützt' }, ' 🔒') : '',
+          p.id === aktuell ? el('small', { class: 'leise' }, ' (du auf diesem Gerät)') : ''),
           el('small', { class: 'leise' }, p.notes_dir)),
         el('span', { class: 'zeile' },
           p.id !== aktuell ? el('button', { type: 'button', class: 'klein', onclick: () => choosePerson(p.id) }, 'Wechseln') : '',
-          el('button', { type: 'button', class: 'klein', onclick: async () => {
+          p.darf ? el('button', { type: 'button', class: 'klein', onclick: () => passwordDialog(p, p.id === aktuell) },
+            p.geschuetzt ? 'Passwort ändern' : 'Passwort festlegen') : '',
+          p.darf ? el('button', { type: 'button', class: 'klein', onclick: async () => {
             const input = el('input', { type: 'text', value: p.name });
             const ok = await dialog({ title: 'Umbenennen', body: input,
               buttons: [{ label: 'Abbrechen', value: false }, { label: 'Speichern', value: true, primary: true }],
@@ -1080,8 +1085,8 @@ async function openSettings() {
               fail(e);
             }
             openSettings().catch(fail);
-          } }, 'Umbenennen'),
-          personen.length > 1 ? el('button', { type: 'button', class: 'klein gefahr', onclick: async () => {
+          } }, 'Umbenennen') : '',
+          p.darf && personen.length > 1 ? el('button', { type: 'button', class: 'klein gefahr', onclick: async () => {
             const ok = await dialog({
               title: `„${p.name}“ entfernen?`,
               body: el('p', {}, `Die Person und ihre KI-Zugänge werden entfernt. Die Notizen im Ordner „${p.notes_dir}“ bleiben erhalten und lassen sich über die Dateien-App weiter öffnen.`),
@@ -1099,9 +1104,9 @@ async function openSettings() {
             }
             openSettings().catch(fail);
           } }, 'Entfernen') : '')))),
-      el('div', { class: 'zeile' }, neuName, el('button', { type: 'button', onclick: async () => {
+      el('div', { class: 'zeile person-neu' }, neuName, neuPw, el('button', { type: 'button', onclick: async () => {
         try {
-          const p = await api.addPerson(neuName.value, null);
+          const p = await api.addPerson(neuName.value, null, neuPw.value);
           toast(`„${p.name}“ angelegt – Ordner ${p.notes_dir}`);
           state.info = await api.state();
           renderPersonChip();
@@ -1110,7 +1115,7 @@ async function openSettings() {
           fail(e);
         }
       } }, 'Person hinzufügen')),
-      el('p', { class: 'leise klein' }, 'Jede Person hat ihren eigenen Notizen-Ordner, Eingang, Favoriten und eigene KI-Zugänge. Neue Personen bekommen den Ordner „Documents/Notizen-Name“ – in der Umbrel-Dateien-App kannst du ihn mit dem passenden Umbrel-Benutzer teilen.'),
+      el('p', { class: 'leise klein' }, 'Jede Person hat ihren eigenen Notizen-Ordner, Eingang, Favoriten und eigene KI-Zugänge. Neue Personen bekommen den Ordner „Documents/Notizen-Name“ – in der Umbrel-Dateien-App kannst du ihn mit dem passenden Umbrel-Benutzer teilen. Mit Passwort kommt niemand sonst an deine Notizen; eine geschützte Person kann nur sie selbst ändern oder entfernen.'),
     );
   }
   renderPersons().catch(fail);
@@ -1702,6 +1707,10 @@ async function init() {
     showPersonPicker();
     return;
   }
+  if (state.info.passwort_noetig) {
+    showOwnPassword();
+    return;
+  }
   const pid = state.info.person?.id || '';
   if (pid !== personKey) {
     // Erste Person übernimmt die bisherigen (gerätweiten) Werte
@@ -1737,15 +1746,93 @@ function showPersonPicker() {
       el('h1', {}, 'Wer schreibt hier?'),
       el('p', { class: 'leise' }, 'Dieses Gerät merkt sich die Wahl. Wechseln geht jederzeit über die Seitenleiste.'),
       el('div', { class: 'personwahl-liste' }, (state.info.personen || []).map((p) => el('button', {
-        type: 'button', onclick: () => choosePerson(p.id),
-      }, el('span', { class: 'avatar' }, p.name.slice(0, 1).toUpperCase()), p.name)))));
+        type: 'button', onclick: () => (p.geschuetzt || state.info.strikt ? askInline(p) : choosePerson(p.id)),
+      }, avatar(p.name), el('span', { class: 'name' }, p.name), p.geschuetzt ? el('span', { class: 'schloss', title: 'Mit Passwort' }, '🔒') : '')))));
   document.body.append(box);
+  const einzig = state.info.personen || [];
+  if (einzig.length === 1 && (einzig[0].geschuetzt || state.info.strikt)) askInline(einzig[0]);
+
+  function askInline(p) {
+    const erstes = !p.geschuetzt;
+    const pw = el('input', { type: 'password', placeholder: erstes ? 'Umbrel-Standardpasswort' : 'Passwort', autocomplete: 'current-password' });
+    const fehler = el('p', { class: 'fehler' });
+    const form = el('form', { class: 'personwahl-pw', onsubmit: async (e) => {
+      e.preventDefault();
+      try {
+        await api.choosePerson(p.id, pw.value);
+        location.hash = '';
+        location.reload();
+      } catch (err) {
+        fehler.textContent = err.message;
+        pw.select();
+      }
+    } },
+    el('div', { class: 'personwahl-wer' }, avatar(p.name), p.name),
+    erstes ? el('p', { class: 'leise klein' }, 'Beim ersten Mal: das Standardpasswort, das Umbrel beim Öffnen von Notizen anzeigt (später per Rechtsklick auf das App-Symbol). Danach legst du ein eigenes Passwort fest.') : '',
+    pw, fehler,
+    el('div', { class: 'zeile' },
+      (state.info.personen || []).length > 1 ? el('button', { type: 'button', onclick: showPersonPicker }, 'Zurück') : '',
+      el('button', { type: 'submit', class: 'primaer' }, 'Anmelden')),
+    !erstes && state.info.strikt ? el('details', { class: 'leise klein' }, el('summary', {}, 'Passwort vergessen?'),
+      'Mit dem Standardpasswort, das Umbrel für Notizen anzeigt (Rechtsklick auf das App-Symbol), kommst du immer hinein und kannst dann ein neues Passwort festlegen.') : '');
+    box.querySelector('.personwahl-liste').replaceWith(form);
+    pw.focus();
+  }
+}
+
+function showOwnPassword() {
+  document.body.classList.add('personwahl');
+  const p = state.info.person;
+  const neu = el('input', { type: 'password', placeholder: 'Neues Passwort', autocomplete: 'new-password' });
+  const neu2 = el('input', { type: 'password', placeholder: 'Wiederholen', autocomplete: 'new-password' });
+  const fehler = el('p', { class: 'fehler' });
+  document.body.append(el('div', { id: 'personwahl' },
+    el('div', { class: 'personwahl-karte' },
+      el('img', { src: 'icon.svg', alt: '' }),
+      el('h1', {}, `Hallo ${p.name}!`),
+      el('p', { class: 'leise' }, 'Lege jetzt dein eigenes Passwort fest. Damit meldest du dich künftig an, und niemand sonst kommt an deine Notizen.'),
+      el('form', { class: 'personwahl-pw', onsubmit: async (e) => {
+        e.preventDefault();
+        if (neu.value !== neu2.value) {
+          fehler.textContent = 'Die beiden Passwörter sind verschieden.';
+          return;
+        }
+        try {
+          await api.setPassword(p.id, neu.value);
+          location.reload();
+        } catch (err) {
+          fehler.textContent = err.message;
+        }
+      } }, neu, neu2, fehler, el('div', { class: 'zeile' }, el('button', { type: 'submit', class: 'primaer' }, 'Passwort speichern'))))));
+  neu.focus();
+}
+
+const avatar = (name) => el('span', { class: 'avatar' }, name.slice(0, 1).toUpperCase());
+
+async function askPassword(p) {
+  const pw = el('input', { type: 'password', placeholder: p.geschuetzt ? 'Passwort' : 'Umbrel-Standardpasswort', autocomplete: 'current-password' });
+  const ok = await dialog({
+    title: `Zu „${p.name}“ wechseln`,
+    body: el('div', { class: 'pw-form' }, pw),
+    buttons: [{ label: 'Abbrechen', value: false }, { label: 'Anmelden', value: true, primary: true }],
+    onOpen: (close) => {
+      pw.focus();
+      pw.addEventListener('keydown', (e) => e.key === 'Enter' && close(true));
+    },
+  });
+  return ok ? pw.value : null;
 }
 
 async function choosePerson(id) {
+  const p = (state.info.personen || []).find((x) => x.id === id);
+  let passwort = '';
+  if (p?.geschuetzt || state.info.strikt) {
+    passwort = await askPassword(p);
+    if (passwort == null) return;
+  }
   await flushSave();
   try {
-    await api.choosePerson(id);
+    await api.choosePerson(id, passwort);
   } catch (e) {
     fail(e);
     return;
@@ -1755,19 +1842,73 @@ async function choosePerson(id) {
   location.reload();
 }
 
+async function logout() {
+  await flushSave();
+  try {
+    await api.logout();
+  } catch (e) {
+    fail(e);
+    return;
+  }
+  if (state.display) exitDisplay();
+  location.hash = '';
+  location.reload();
+}
+
+async function passwordDialog(p, istIch) {
+  const alt = p.geschuetzt ? el('input', { type: 'password', autocomplete: 'current-password' }) : null;
+  const neu = el('input', { type: 'password', autocomplete: 'new-password' });
+  const neu2 = el('input', { type: 'password', autocomplete: 'new-password' });
+  const v = await dialog({
+    title: p.geschuetzt ? 'Passwort ändern' : `Passwort für „${p.name}“`,
+    body: el('div', { class: 'pw-form' },
+      el('p', { class: 'leise klein' }, istIch
+        ? 'Mit Passwort kann niemand sonst zu dir wechseln. Auf diesem Gerät bleibst du angemeldet; ein neues Passwort meldet alle anderen Geräte ab.'
+        : `„${p.name}“ braucht dann beim Wechseln dieses Passwort. Ändern kann es danach nur ${p.name} selbst.`),
+      alt ? el('label', {}, state.info.strikt ? 'Bisheriges Passwort (oder Umbrel-Standardpasswort)' : 'Bisheriges Passwort', alt) : '',
+      el('label', {}, 'Neues Passwort', neu),
+      el('label', {}, 'Neues Passwort wiederholen', neu2)),
+    buttons: [
+      { label: 'Abbrechen', value: false },
+      ...(p.geschuetzt && !state.info.strikt ? [{ label: 'Passwort entfernen', value: 'weg', danger: true }] : []),
+      { label: 'Speichern', value: 'ok', primary: true },
+    ],
+    onOpen: () => (alt || neu).focus(),
+  });
+  if (v) {
+    try {
+      if (v === 'ok') {
+        if (!neu.value) throw new ApiError(0, { detail: 'Bitte ein neues Passwort eingeben.' });
+        if (neu.value !== neu2.value) throw new ApiError(0, { detail: 'Die beiden Passwörter sind verschieden.' });
+        await api.setPassword(p.id, neu.value, alt?.value || '');
+        toast('Passwort gespeichert');
+      } else {
+        await api.setPassword(p.id, '', alt?.value || '');
+        toast('Passwort entfernt');
+      }
+      state.info = await api.state();
+      renderPersonChip();
+    } catch (e) {
+      fail(e);
+    }
+  }
+  openSettings().catch(fail);
+}
+
 function renderPersonChip() {
   const leute = state.info?.personen || [];
   const chip = $('#person-chip');
-  chip.hidden = leute.length < 2;
+  chip.hidden = leute.length < 2 && !state.info?.abmelden;
   if (chip.hidden) return;
   const name = state.info.person?.name || '';
-  chip.replaceChildren(el('span', { class: 'avatar' }, name.slice(0, 1).toUpperCase()), el('span', {}, name), el('span', { class: 'leise' }, '▾'));
+  chip.replaceChildren(avatar(name), el('span', {}, name), el('span', { class: 'leise' }, '▾'));
 }
 $('#person-chip').addEventListener('click', (e) => {
   const cur = state.info?.person?.id;
   showMenu(e.currentTarget, [
     ...(state.info?.personen || []).filter((p) => p.id !== cur).map((p) => ({ label: `Zu „${p.name}“ wechseln`, run: () => choosePerson(p.id) })),
     { label: 'Personen verwalten …', run: () => openSettings().catch(fail) },
+    ...(state.info?.abmelden ? [{ label: 'Abmelden', run: logout }] : []),
   ]);
 });
 

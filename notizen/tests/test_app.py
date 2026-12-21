@@ -196,3 +196,126 @@ def test_personen_getrennt(client):
     assert r.status_code == 401
     assert (client.tmp / "home/Documents/Notizen-Anna/Annas Seite.md").exists()
     assert client.delete(f"/api/personen/{ich}").status_code == 503  # letzte Person bleibt
+
+
+def test_passwoerter(client, monkeypatch):
+    from notizen import config
+    monkeypatch.setattr(config.time, "sleep", lambda s: None)
+    ich = client.get("/api/state").json()["person"]["id"]
+    client.post("/api/page", json={"title": "Geheim"})
+    client.post("/api/page", json={"title": "Unter", "parent": "Geheim.md"})
+    kind = client.post("/api/personen", json={"name": "Kind"}).json()
+
+    # Eigenes Passwort setzen: dieses Gerät bleibt angemeldet
+    r = client.post("/api/person/passwort", json={"id": ich, "neu": "eltern1"})
+    assert r.status_code == 200 and "." in client.cookies.get("notizen_person")
+    assert client.get("/api/pages").status_code == 200
+    altes_cookie = client.cookies.get("notizen_person")
+
+    # Ein anderes Gerät ohne Wahl sieht nur die Namensliste, keine Notizen
+    client.cookies.clear()
+    s = client.get("/api/state").json()
+    assert s["waehlen"] is True and "notes_dir" not in s and "favorites" not in s
+    assert {p["name"]: p["geschuetzt"] for p in s["personen"]} == {"Ich": True, "Kind": False}
+    for url in ("/api/pages", "/api/tree", "/api/tokens", "/api/personen", "/files/Geheim.md"):
+        assert client.get(url).status_code == 401, url
+    assert client.get("/api/folders", params={"path": "Home"}).status_code == 401
+
+    # Gefälschte oder unsignierte Cookies helfen nicht
+    client.cookies.set("notizen_person", ich)
+    assert client.get("/api/pages").status_code == 401
+    client.cookies.set("notizen_person", ich + ".deadbeef")
+    assert client.get("/api/pages").status_code == 401
+    client.cookies.clear()
+
+    # Falsches Passwort, dann Sperre nach fünf Fehlversuchen
+    assert client.post("/api/person/waehlen", json={"id": ich}).status_code == 403
+    assert client.post("/api/person/waehlen", json={"id": ich, "passwort": "falsch"}).status_code == 403
+
+    # Das Kind (ohne Passwort) kommt rein, aber nicht an die Eltern-Notizen
+    assert client.post("/api/person/waehlen", json={"id": kind["id"]}).status_code == 200
+    assert all(p["path"] != "Geheim.md" for p in client.get("/api/pages").json()["pages"])
+    leute = {p["name"]: p for p in client.get("/api/personen").json()["personen"]}
+    assert leute["Ich"]["darf"] is False and leute["Kind"]["darf"] is True
+    assert client.post("/api/person/umbenennen", json={"id": ich, "name": "Doof"}).status_code == 403
+    assert client.delete(f"/api/personen/{ich}").status_code == 403
+    assert client.post("/api/person/passwort", json={"id": ich, "neu": "kind"}).status_code == 403
+    assert client.post("/api/settings", json={"notes_dir": "Home/Documents/Notizen/Geheim"}).status_code == 503
+    assert client.get("/api/folders", params={"path": "Home/Documents/Notizen"}).json()["folders"] == []
+    assert "Notizen" in client.get("/api/folders", params={"path": "Home/Documents"}).json()["folders"]
+
+    # Sperre nach zu vielen Fehlversuchen
+    for _ in range(4):
+        client.post("/api/person/waehlen", json={"id": ich, "passwort": "nein"})
+    r = client.post("/api/person/waehlen", json={"id": ich, "passwort": "eltern1"})
+    assert r.status_code == 403 and "warten" in r.json()["detail"]
+    config._fails.clear()
+
+    # Mit Passwort: angemeldet, eigene Notizen sichtbar
+    assert client.post("/api/person/waehlen", json={"id": ich, "passwort": "eltern1"}).status_code == 200
+    assert any(p["path"] == "Geheim.md" for p in client.get("/api/pages").json()["pages"])
+    # Eltern dürfen dem Kind ein Passwort geben
+    assert client.post("/api/person/passwort", json={"id": kind["id"], "neu": "1234"}).status_code == 200
+    assert client.post("/api/person/passwort", json={"id": ich, "neu": "x"}).status_code == 403  # altes fehlt
+    assert client.post("/api/person/passwort", json={"id": ich, "neu": "ab", "alt": "eltern1"}).status_code == 503
+
+    # Passwort ändern meldet andere Geräte ab
+    assert client.post("/api/person/passwort", json={"id": ich, "neu": "neu123", "alt": "eltern1"}).status_code == 200
+    assert client.get("/api/pages").status_code == 200
+    client.cookies.clear()
+    client.cookies.set("notizen_person", altes_cookie)
+    assert client.get("/api/pages").status_code == 401
+
+    # Abmelden
+    client.post("/api/person/waehlen", json={"id": ich, "passwort": "neu123"})
+    client.post("/api/person/abmelden")
+    assert client.get("/api/state").json()["waehlen"] is True
+
+    # Passwort entfernen (mit altem Passwort)
+    client.post("/api/person/waehlen", json={"id": ich, "passwort": "neu123"})
+    assert client.post("/api/person/passwort", json={"id": ich, "neu": "", "alt": "neu123"}).status_code == 200
+    assert client.post("/api/person/waehlen", json={"id": ich}).status_code == 200
+
+
+def test_einzige_person_mit_passwort(client):
+    ich = client.get("/api/state").json()["person"]["id"]
+    assert client.get("/api/state").json()["abmelden"] is False
+    client.post("/api/person/passwort", json={"id": ich, "neu": "geheim"})
+    assert client.get("/api/state").json()["abmelden"] is True
+    client.cookies.clear()
+    assert client.get("/api/state").json()["waehlen"] is True
+    assert client.get("/api/tree").status_code == 401
+
+
+def test_eigene_anmeldung(client, monkeypatch):
+    from notizen import config
+    monkeypatch.setattr(config.time, "sleep", lambda s: None)
+    monkeypatch.setenv("SETUP_CODE", "app-passwort-123")
+    s = client.get("/api/state").json()
+    assert s["waehlen"] is True and s["strikt"] is True
+    ich = s["personen"][0]["id"]
+    assert client.get("/api/tree").status_code == 401
+    client.cookies.set("notizen_person", ich)  # altes Cookie reicht nicht mehr
+    assert client.get("/api/tree").status_code == 401
+    client.cookies.clear()
+
+    # Erster Zugang nur mit dem App-Passwort, dann eigenes Passwort festlegen
+    assert client.post("/api/person/waehlen", json={"id": ich, "passwort": "rate"}).status_code == 403
+    assert client.post("/api/person/waehlen", json={"id": ich, "passwort": "app-passwort-123"}).status_code == 200
+    assert client.get("/api/state").json()["passwort_noetig"] is True
+    assert client.post("/api/person/passwort", json={"id": ich, "neu": "meins1"}).status_code == 200
+    assert client.get("/api/state").json()["passwort_noetig"] is False
+    assert client.post("/api/person/passwort", json={"id": ich, "neu": "", "alt": "meins1"}).status_code == 503
+
+    # Neue Personen nur mit Passwort
+    assert client.post("/api/personen", json={"name": "Kind"}).status_code == 503
+    kind = client.post("/api/personen", json={"name": "Kind", "passwort": "1234"}).json()
+    client.cookies.clear()
+    assert client.post("/api/person/waehlen", json={"id": kind["id"], "passwort": "1234"}).status_code == 200
+    assert client.get("/api/state").json()["passwort_noetig"] is False
+
+    # Passwort vergessen: das App-Passwort öffnet jede Person und ersetzt das alte beim Ändern
+    client.cookies.clear()
+    assert client.post("/api/person/waehlen", json={"id": ich, "passwort": "app-passwort-123"}).status_code == 200
+    assert client.post("/api/person/passwort",
+                       json={"id": ich, "neu": "neues1", "alt": "app-passwort-123"}).status_code == 200

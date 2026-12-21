@@ -23,6 +23,8 @@ async function request(method, url, body) {
   } catch {
     /* leer */
   }
+  // Abgemeldet (z. B. Passwort auf einem anderen Gerät geändert): neu laden zeigt die Auswahl
+  if (res.status === 401 && data?.waehlen) location.reload();
   if (!res.ok) throw new ApiError(res.status, data);
   return data;
 }
@@ -65,8 +67,10 @@ export const api = {
     return request('POST', 'api/upload', fd);
   },
   persons: () => request('GET', 'api/personen'),
-  addPerson: (name, notes_dir) => request('POST', 'api/personen', { name, notes_dir }),
-  choosePerson: (id) => request('POST', 'api/person/waehlen', { id }),
+  addPerson: (name, notes_dir, passwort = '') => request('POST', 'api/personen', { name, notes_dir, passwort }),
+  choosePerson: (id, passwort = '') => request('POST', 'api/person/waehlen', { id, passwort }),
+  setPassword: (id, neu, alt = '') => request('POST', 'api/person/passwort', { id, neu, alt }),
+  logout: () => request('POST', 'api/person/abmelden'),
   renamePerson: (id, name) => request('POST', 'api/person/umbenennen', { id, name }),
   deletePerson: (id) => request('DELETE', 'api/personen/' + encodeURIComponent(id)),
   folders: (path) => request('GET', 'api/folders' + q({ path })),

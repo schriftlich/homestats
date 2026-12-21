@@ -15,6 +15,7 @@ import os
 import re
 import secrets
 import hashlib
+import hmac
 import threading
 import time
 from pathlib import Path
@@ -48,6 +49,14 @@ class OrtFehler(ValueError):
     """Ungültiger oder nicht erreichbarer Ordner."""
 
 
+class KeinePerson(Exception):
+    """Auf diesem Gerät ist (noch) keine Person angemeldet."""
+
+
+class Verboten(Exception):
+    """Falsches Passwort oder fremde, geschützte Person."""
+
+
 def _settings_file() -> Path:
     return DATA_DIR / "settings.json"
 
@@ -77,6 +86,9 @@ def _raw() -> dict:
     first_id = data["personen"][0]["id"]
     for t in data["mcp_tokens"]:
         t.setdefault("person", first_id)
+    if not data.get("geheim"):
+        data["geheim"] = secrets.token_hex(32)  # Schlüssel zum Signieren der Geräte-Cookies
+        save(data)
     return data
 
 
@@ -88,10 +100,142 @@ def person_known(pid: str | None) -> bool:
     return _find(_raw(), pid) is not None
 
 
-def current(data: dict | None = None) -> dict:
-    """Die Person der laufenden Anfrage; ohne Wahl die erste."""
+def setup_code() -> str:
+    """App-Passwort von Umbrel (deterministicPassword). Gesetzt = eigene Anmeldung statt Umbrel-Anmeldung."""
+    return os.environ.get("SETUP_CODE", "")
+
+
+def strict() -> bool:
+    """Ohne Umbrel-Anmeldung braucht jede Person ein Passwort; das App-Passwort öffnet jede Person."""
+    return bool(setup_code()) or os.environ.get("NOTIZEN_EIGENE_ANMELDUNG") == "1"
+
+
+def _is_setup_code(pw: str) -> bool:
+    code = setup_code()
+    return bool(code) and hmac.compare_digest((pw or "").encode(), code.encode())
+
+
+def needs_choice(data: dict | None = None) -> bool:
+    """Muss sich jemand anmelden? Ja ohne Umbrel-Anmeldung, bei mehreren Personen oder einem Passwort."""
     data = data or _raw()
-    return _find(data, _person.get()) or data["personen"][0]
+    return strict() or len(data["personen"]) > 1 or any(p.get("passwort") for p in data["personen"])
+
+
+def current(data: dict | None = None) -> dict:
+    """Die Person der laufenden Anfrage. Ohne Wahl nur dann die erste, wenn sie die einzige ohne Passwort ist."""
+    data = data or _raw()
+    p = _find(data, _person.get())
+    if p:
+        return p
+    if needs_choice(data):
+        raise KeinePerson("Bitte zuerst die Person wählen.")
+    return data["personen"][0]
+
+
+# --- Anmeldung -------------------------------------------------------------------
+
+_PW_ROUNDS = 200_000
+_fails: dict[str, tuple[int, float]] = {}
+
+
+def _pw_hash(pw: str) -> str:
+    salt = secrets.token_bytes(16)
+    h = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, _PW_ROUNDS)
+    return f"pbkdf2${_PW_ROUNDS}${salt.hex()}${h.hex()}"
+
+
+def _pw_ok(stored: str, pw: str) -> bool:
+    try:
+        _, rounds, salt, h = stored.split("$")
+        got = hashlib.pbkdf2_hmac("sha256", (pw or "").encode(), bytes.fromhex(salt), int(rounds))
+    except ValueError:
+        return False
+    return hmac.compare_digest(got.hex(), h)
+
+
+def _sig(data: dict, p: dict) -> str:
+    # Das Passwort fließt mit ein: Wer es ändert, meldet alle anderen Geräte ab.
+    msg = f"{p['id']}|{p.get('passwort', '')}".encode()
+    return hmac.new(data["geheim"].encode(), msg, hashlib.sha256).hexdigest()[:32]
+
+
+def session_value(pid: str) -> str:
+    data = _raw()
+    return f"{pid}.{_sig(data, _find(data, pid))}"
+
+
+def person_from_cookie(value: str | None) -> str | None:
+    """Person aus dem Geräte-Cookie, nur wenn die Signatur stimmt."""
+    if not value:
+        return None
+    data = _raw()
+    pid, _, sig = value.partition(".")
+    p = _find(data, pid)
+    if not p:
+        return None
+    if not sig:  # altes, unsigniertes Cookie: nur für Personen ohne Passwort
+        return None if p.get("passwort") or strict() else pid
+    return pid if hmac.compare_digest(sig, _sig(data, p)) else None
+
+
+def login(pid: str, passwort: str = "") -> str:
+    """Prüft das Passwort und liefert den Cookie-Wert."""
+    data = _raw()
+    p = _find(data, pid)
+    if not p:
+        raise OrtFehler("Diese Person gibt es nicht.")
+    if p.get("passwort") or strict():
+        n, last = _fails.get(pid, (0, 0.0))
+        wait = _sperre(n)
+        if wait and time.time() - last < wait:
+            raise Verboten(f"Zu viele Versuche. Bitte {wait // 60} Minute{'n' if wait >= 120 else ''} warten.")
+        ok = _is_setup_code(passwort) or (p.get("passwort") and _pw_ok(p["passwort"], passwort))
+        if not ok:
+            _fails[pid] = (n + 1, time.time())
+            time.sleep(0.5)
+            raise Verboten("Das Passwort stimmt nicht." if p.get("passwort")
+                           else "Das Umbrel-Standardpasswort stimmt nicht.")
+        _fails.pop(pid, None)
+    return session_value(pid)
+
+
+def _sperre(n: int) -> int:
+    """Wartezeit in Sekunden nach n Fehlversuchen: ab 5 eine Minute, dann je 5 weitere viermal länger (max. 1 h)."""
+    return 0 if n < 5 else min(3600, 60 * 4 ** ((n - 5) // 5))
+
+
+def _darf(data: dict, p: dict) -> bool:
+    """Eigene Person oder eine ohne Passwort darf man verwalten."""
+    try:
+        me = current(data)["id"]
+    except KeinePerson:
+        return False
+    return p["id"] == me or not p.get("passwort")
+
+
+def set_password(pid: str, neu: str, alt: str = "") -> str | None:
+    """Passwort setzen, ändern oder (leer) entfernen. Liefert neuen Cookie-Wert, wenn es die eigene Person ist."""
+    data = _raw()
+    p = _find(data, pid)
+    if not p:
+        raise OrtFehler("Diese Person gibt es nicht.")
+    me = current(data)["id"]
+    if p.get("passwort"):
+        if pid != me:
+            raise Verboten(f"Das Passwort von „{p['name']}“ kann nur {p['name']} selbst ändern.")
+        if not (_pw_ok(p["passwort"], alt) or _is_setup_code(alt)):
+            time.sleep(0.5)
+            raise Verboten("Das bisherige Passwort stimmt nicht.")
+    neu = neu or ""
+    if neu:
+        _check_pw(neu)
+        p["passwort"] = _pw_hash(neu)
+    elif strict():
+        raise OrtFehler("Ohne Umbrel-Anmeldung braucht jede Person ein Passwort.")
+    else:
+        p.pop("passwort", None)
+    save(data)
+    return session_value(pid) if pid == me else None
 
 
 def load() -> dict:
@@ -132,7 +276,14 @@ def update(**changes) -> dict:
 # --- Personen ------------------------------------------------------------------
 
 def personen() -> list[dict]:
-    return [{"id": p["id"], "name": p["name"], "notes_dir": p["notes_dir"]} for p in _raw()["personen"]]
+    data = _raw()
+    return [{"id": p["id"], "name": p["name"], "notes_dir": p["notes_dir"],
+             "geschuetzt": bool(p.get("passwort")), "darf": _darf(data, p)} for p in data["personen"]]
+
+
+def _check_darf(data: dict, p: dict) -> None:
+    if not _darf(data, p):
+        raise Verboten(f"„{p['name']}“ ist mit Passwort geschützt und kann nur von {p['name']} selbst geändert werden.")
 
 
 def _clean_name(name: str) -> str:
@@ -155,17 +306,29 @@ def check_separate(notes_dir: str, pid: str) -> None:
                             "Bitte einen eigenen Ordner wählen.")
 
 
-def add_person(name: str, notes_dir: str | None = None) -> dict:
+def _check_pw(pw: str) -> None:
+    if len(pw) < 4:
+        raise OrtFehler("Das Passwort braucht mindestens 4 Zeichen.")
+
+
+def add_person(name: str, notes_dir: str | None = None, passwort: str = "") -> dict:
     name = _clean_name(name)
     data = _raw()
+    current(data)  # nur angemeldet
+    if passwort:
+        _check_pw(passwort)
+    elif strict():
+        raise OrtFehler(f"Bitte ein Passwort für „{name}“ festlegen.")
     if any(p["name"].casefold() == name.casefold() for p in data["personen"]):
         raise OrtFehler(f"„{name}“ gibt es schon.")
     folder = normalize(notes_dir or f"{DEFAULT_DIR}-{re.sub(r'[^\w -]', '', name).strip() or 'Person'}")
     pid = "p" + secrets.token_hex(3)
     check_separate(folder, pid)
     ensure(folder)
-    data["personen"].append({"id": pid, "name": name, "notes_dir": folder,
-                             "inbox": "Eingang", "journal": "Journal", "favorites": []})
+    neu = {"id": pid, "name": name, "notes_dir": folder, "inbox": "Eingang", "journal": "Journal", "favorites": []}
+    if passwort:
+        neu["passwort"] = _pw_hash(passwort)
+    data["personen"].append(neu)
     save(data)
     return {"id": pid, "name": name, "notes_dir": folder}
 
@@ -176,6 +339,7 @@ def rename_person(pid: str, name: str) -> None:
     p = _find(data, pid)
     if not p:
         raise OrtFehler("Diese Person gibt es nicht.")
+    _check_darf(data, p)
     if any(o["name"].casefold() == name.casefold() and o["id"] != pid for o in data["personen"]):
         raise OrtFehler(f"„{name}“ gibt es schon.")
     p["name"] = name
@@ -185,8 +349,10 @@ def rename_person(pid: str, name: str) -> None:
 def delete_person(pid: str) -> None:
     """Entfernt die Person und ihre KI-Zugänge. Ihre Notizen-Dateien bleiben unangetastet."""
     data = _raw()
-    if not _find(data, pid):
+    p = _find(data, pid)
+    if not p:
         raise OrtFehler("Diese Person gibt es nicht.")
+    _check_darf(data, p)
     if len(data["personen"]) < 2:
         raise OrtFehler("Die letzte Person kann nicht entfernt werden.")
     data["personen"] = [p for p in data["personen"] if p["id"] != pid]
@@ -239,9 +405,17 @@ def notes_root() -> Path:
 
 def list_folders(virtual: str) -> list[str]:
     """Unterordner eines virtuellen Ordners (für die Ordnerauswahl)."""
+    data = _raw()
+    me = current(data)["id"]
     if not virtual.strip("/"):
         return [name for name, root in ROOTS.items() if root.is_dir()]
     top = virtual.strip("/")
+    if top not in ROOTS:
+        norm = normalize(virtual).casefold()
+        for p in data["personen"]:  # in fremde Notizen-Ordner nicht hineinschauen
+            other = p["notes_dir"].casefold()
+            if p["id"] != me and (norm == other or norm.startswith(other + "/")):
+                return []
     path = ROOTS[top] if top in ROOTS else resolve(virtual)
     if not path.is_dir():
         return []
