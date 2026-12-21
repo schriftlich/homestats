@@ -2,7 +2,7 @@ manifestVersion: 1
 id: homestats-notizen
 category: files
 name: Notizen
-version: "0.5.2"
+version: "0.6.0"
 tagline: Schlankes Notion mit reinen Markdown-Dateien auf deinem Umbrel
 icon: https://raw.githubusercontent.com/schriftlich/homestats/main/homestats-notizen/icon.svg
 description: >-
@@ -23,7 +23,16 @@ description: >-
 
   Die Oberfläche ist durch die Umbrel-Anmeldung geschützt, der KI-Zugang durch eigene Tokens.
 releaseNotes: >-
-  - Breite Tabellen im Text-Reiter (z. B. das Wochenraster) werden am Handy nicht mehr buchstabenweise zerquetscht: Spalten behalten ihre Breite, die Tabelle lässt sich seitlich wischen
+  - Personen: Jede Person bekommt ihren eigenen Notizen-Ordner, eigene Eingangsseite, Tagesnotizen, Favoriten und eigene KI-Zugänge (Einstellungen → Personen)
+
+
+  - Auf einem neuen Gerät fragt die App einmal „Wer schreibt hier?“; wechseln geht über den Namen oben in der Seitenleiste
+
+
+  - Bisherige Notizen und KI-Zugänge gehören automatisch der ersten Person „Ich“ (umbenennbar)
+
+
+  - Ordner zweier Personen dürfen sich nicht überschneiden, damit nichts durcheinanderläuft
 
 developer: schriftlich
 website: https://github.com/schriftlich/homestats
