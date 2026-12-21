@@ -68,7 +68,7 @@ export const api = {
   },
   persons: () => request('GET', 'api/personen'),
   addPerson: (name, notes_dir, passwort = '') => request('POST', 'api/personen', { name, notes_dir, passwort }),
-  choosePerson: (id, passwort = '') => request('POST', 'api/person/waehlen', { id, passwort }),
+  choosePerson: (id, passwort = '', merken = false) => request('POST', 'api/person/waehlen', { id, passwort, merken }),
   setPassword: (id, neu, alt = '') => request('POST', 'api/person/passwort', { id, neu, alt }),
   logout: () => request('POST', 'api/person/abmelden'),
   renamePerson: (id, name) => request('POST', 'api/person/umbenennen', { id, name }),

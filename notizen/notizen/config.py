@@ -178,6 +178,15 @@ def person_from_cookie(value: str | None) -> str | None:
     return pid if hmac.compare_digest(sig, _sig(data, p)) else None
 
 
+def remembered(value: str | None) -> dict[str, str]:
+    """Auf diesem Gerät gemerkte Personen: Person → gültiger, signierter Wert."""
+    out = {}
+    for v in (value or "").split("-"):
+        if "." in v and (pid := person_from_cookie(v)):
+            out[pid] = v
+    return out
+
+
 def login(pid: str, passwort: str = "") -> str:
     """Prüft das Passwort und liefert den Cookie-Wert."""
     data = _raw()

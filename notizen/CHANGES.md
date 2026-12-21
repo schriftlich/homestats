@@ -1,3 +1,2 @@
-- Notizen läuft jetzt ohne Umbrel-Anmeldung, mit eigener Anmeldung pro Person: Die Home-Bildschirm-App auf iPhone und iPad startet damit ohne Safari-Leiste
-- Beim ersten Öffnen mit dem Umbrel-Standardpasswort anmelden (Rechtsklick auf das App-Symbol), dann das eigene Passwort festlegen; das Standardpasswort hilft auch bei vergessenem Passwort
-- Passwörter pro Person, geschützte Personen kann nur die Person selbst ändern, „Abmelden“ im Personen-Menü
+- „Auf diesem Gerät merken“ beim Anmelden: Danach wechselst du auf diesem Gerät ohne Passwort zwischen den gemerkten Personen; „Abmelden“ vergisst es wieder
+- Der Anmeldehinweis beschreibt jetzt genau, wo Umbrel das Standardpasswort zeigt (lange auf das Notizen-Symbol drücken → Einstellungen → Standard-Zugangsdaten)

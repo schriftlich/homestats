@@ -617,3 +617,6 @@ body.personwahl #app { visibility: hidden; }
 .person-neu input { flex: 1 1 160px; min-width: 0; }
 .personwahl-karte details { margin-top: 14px; }
 .personwahl-karte summary { cursor: pointer; }
+label.merken { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: center; text-align: left; font-size: 15px; margin: 4px 0 0; cursor: pointer; }
+label.merken input { width: 18px; height: 18px; margin: 0; accent-color: var(--akzent); }
+label.merken small { grid-column: 2; font-size: 12.5px; line-height: 1.35; }

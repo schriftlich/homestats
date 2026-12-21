@@ -1746,20 +1746,21 @@ function showPersonPicker() {
       el('h1', {}, 'Wer schreibt hier?'),
       el('p', { class: 'leise' }, 'Dieses Gerät merkt sich die Wahl. Wechseln geht jederzeit über die Seitenleiste.'),
       el('div', { class: 'personwahl-liste' }, (state.info.personen || []).map((p) => el('button', {
-        type: 'button', onclick: () => (p.geschuetzt || state.info.strikt ? askInline(p) : choosePerson(p.id)),
-      }, avatar(p.name), el('span', { class: 'name' }, p.name), p.geschuetzt ? el('span', { class: 'schloss', title: 'Mit Passwort' }, '🔒') : '')))));
+        type: 'button', onclick: () => ((p.geschuetzt || state.info.strikt) && !p.gemerkt ? askInline(p) : choosePerson(p.id)),
+      }, avatar(p.name), el('span', { class: 'name' }, p.name), p.geschuetzt && !p.gemerkt ? el('span', { class: 'schloss', title: 'Mit Passwort' }, '🔒') : '')))));
   document.body.append(box);
   const einzig = state.info.personen || [];
-  if (einzig.length === 1 && (einzig[0].geschuetzt || state.info.strikt)) askInline(einzig[0]);
+  if (einzig.length === 1 && (einzig[0].geschuetzt || state.info.strikt) && !einzig[0].gemerkt) askInline(einzig[0]);
 
   function askInline(p) {
     const erstes = !p.geschuetzt;
     const pw = el('input', { type: 'password', placeholder: erstes ? 'Umbrel-Standardpasswort' : 'Passwort', autocomplete: 'current-password' });
     const fehler = el('p', { class: 'fehler' });
+    const merk = merkenBox();
     const form = el('form', { class: 'personwahl-pw', onsubmit: async (e) => {
       e.preventDefault();
       try {
-        await api.choosePerson(p.id, pw.value);
+        await api.choosePerson(p.id, pw.value, merk.input.checked);
         location.hash = '';
         location.reload();
       } catch (err) {
@@ -1768,13 +1769,13 @@ function showPersonPicker() {
       }
     } },
     el('div', { class: 'personwahl-wer' }, avatar(p.name), p.name),
-    erstes ? el('p', { class: 'leise klein' }, 'Beim ersten Mal: das Standardpasswort, das Umbrel beim Öffnen von Notizen anzeigt (später per Rechtsklick auf das App-Symbol). Danach legst du ein eigenes Passwort fest.') : '',
-    pw, fehler,
+    erstes ? el('p', { class: 'leise klein' }, 'Beim ersten Mal: das Standardpasswort, das Umbrel für Notizen erzeugt: im Umbrel lange auf das Notizen-Symbol drücken (am Rechner Rechtsklick) → Einstellungen → Standard-Zugangsdaten. Danach legst du ein eigenes Passwort fest.') : '',
+    pw, merk.label, fehler,
     el('div', { class: 'zeile' },
       (state.info.personen || []).length > 1 ? el('button', { type: 'button', onclick: showPersonPicker }, 'Zurück') : '',
       el('button', { type: 'submit', class: 'primaer' }, 'Anmelden')),
     !erstes && state.info.strikt ? el('details', { class: 'leise klein' }, el('summary', {}, 'Passwort vergessen?'),
-      'Mit dem Standardpasswort, das Umbrel für Notizen anzeigt (Rechtsklick auf das App-Symbol), kommst du immer hinein und kannst dann ein neues Passwort festlegen.') : '');
+      'Mit dem Standardpasswort kommst du immer hinein und kannst dann ein neues Passwort festlegen. Du findest es im Umbrel: lange auf das Notizen-Symbol drücken (am Rechner Rechtsklick) → Einstellungen → Standard-Zugangsdaten.') : '');
     box.querySelector('.personwahl-liste').replaceWith(form);
     pw.focus();
   }
@@ -1807,32 +1808,40 @@ function showOwnPassword() {
   neu.focus();
 }
 
+function merkenBox() {
+  const input = el('input', { type: 'checkbox' });
+  const label = el('label', { class: 'merken' }, input, ' Auf diesem Gerät merken',
+    el('small', { class: 'leise' }, 'Dann wechselst du hier ohne Passwort zu dieser Person. Nicht auf Geräten, die andere mitbenutzen. „Abmelden“ vergisst es wieder.'));
+  return { input, label };
+}
+
 const avatar = (name) => el('span', { class: 'avatar' }, name.slice(0, 1).toUpperCase());
 
 async function askPassword(p) {
   const pw = el('input', { type: 'password', placeholder: p.geschuetzt ? 'Passwort' : 'Umbrel-Standardpasswort', autocomplete: 'current-password' });
+  const merk = merkenBox();
   const ok = await dialog({
     title: `Zu „${p.name}“ wechseln`,
-    body: el('div', { class: 'pw-form' }, pw),
+    body: el('div', { class: 'pw-form' }, pw, merk.label),
     buttons: [{ label: 'Abbrechen', value: false }, { label: 'Anmelden', value: true, primary: true }],
     onOpen: (close) => {
       pw.focus();
       pw.addEventListener('keydown', (e) => e.key === 'Enter' && close(true));
     },
   });
-  return ok ? pw.value : null;
+  return ok ? { passwort: pw.value, merken: merk.input.checked } : null;
 }
 
 async function choosePerson(id) {
   const p = (state.info.personen || []).find((x) => x.id === id);
-  let passwort = '';
-  if (p?.geschuetzt || state.info.strikt) {
-    passwort = await askPassword(p);
-    if (passwort == null) return;
+  let antwort = { passwort: '', merken: false };
+  if ((p?.geschuetzt || state.info.strikt) && !p?.gemerkt) {
+    antwort = await askPassword(p);
+    if (antwort == null) return;
   }
   await flushSave();
   try {
-    await api.choosePerson(id, passwort);
+    await api.choosePerson(id, antwort.passwort, antwort.merken);
   } catch (e) {
     fail(e);
     return;

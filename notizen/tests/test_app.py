@@ -319,3 +319,44 @@ def test_eigene_anmeldung(client, monkeypatch):
     assert client.post("/api/person/waehlen", json={"id": ich, "passwort": "app-passwort-123"}).status_code == 200
     assert client.post("/api/person/passwort",
                        json={"id": ich, "neu": "neues1", "alt": "app-passwort-123"}).status_code == 200
+
+
+def test_auf_geraet_merken(client, monkeypatch):
+    from notizen import config
+    monkeypatch.setattr(config.time, "sleep", lambda s: None)
+    monkeypatch.setenv("SETUP_CODE", "app-passwort-123")
+    ich = client.get("/api/state").json()["personen"][0]["id"]
+    client.post("/api/person/waehlen", json={"id": ich, "passwort": "app-passwort-123"})
+    client.post("/api/person/passwort", json={"id": ich, "neu": "meins1"})
+    kind = client.post("/api/personen", json={"name": "Kind", "passwort": "1234"}).json()["id"]
+
+    # Ohne Merken: Wechsel braucht das Passwort
+    assert client.post("/api/person/waehlen", json={"id": kind}).status_code == 403
+    # Mit Merken anmelden, dann ohne Passwort hin und her
+    assert client.post("/api/person/waehlen", json={"id": kind, "passwort": "1234", "merken": True}).status_code == 200
+    assert client.post("/api/person/waehlen", json={"id": ich, "passwort": "meins1", "merken": True}).status_code == 200
+    leute = {p["name"]: p["gemerkt"] for p in client.get("/api/state").json()["personen"]}
+    assert leute == {"Ich": True, "Kind": True}
+    assert client.post("/api/person/waehlen", json={"id": kind}).status_code == 200
+    assert client.get("/api/state").json()["person"]["name"] == "Kind"
+    assert client.post("/api/person/waehlen", json={"id": ich}).status_code == 200
+
+    # Gefälschter Merk-Eintrag hilft nicht
+    merk = client.cookies.get("notizen_gemerkt")
+    other = client.__class__(client.app)
+    other.cookies.set("notizen_gemerkt", f"{kind}.00000000000000000000000000000000")
+    assert other.post("/api/person/waehlen", json={"id": kind}).status_code == 403
+
+    # Neues Passwort: auf diesem Gerät weiter gemerkt, ein altes Merk-Cookie gilt nicht mehr
+    client.post("/api/person/passwort", json={"id": ich, "neu": "neu123", "alt": "meins1"})
+    assert client.post("/api/person/waehlen", json={"id": kind}).status_code == 200
+    assert client.post("/api/person/waehlen", json={"id": ich}).status_code == 200
+    other.cookies.clear()
+    other.cookies.set("notizen_gemerkt", merk)
+    assert other.post("/api/person/waehlen", json={"id": ich}).status_code == 403
+    assert other.post("/api/person/waehlen", json={"id": kind}).status_code == 200  # Kind unverändert
+
+    # Abmelden vergisst die Person auf diesem Gerät
+    client.post("/api/person/abmelden")
+    assert client.post("/api/person/waehlen", json={"id": ich}).status_code == 403
+    assert client.post("/api/person/waehlen", json={"id": kind}).status_code == 200

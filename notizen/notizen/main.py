@@ -21,6 +21,8 @@ if os.environ.get("NOTIZEN_EIGENE_ANMELDUNG") == "1" and len(config.setup_code()
 app = FastAPI(title="Notizen", docs_url=None, redoc_url=None, openapi_url=None)
 
 PERSON_COOKIE = "notizen_person"
+MERK_COOKIE = "notizen_gemerkt"  # Personen, die auf diesem Gerät ohne Passwort gewählt werden dürfen
+EWIG = 10 * 365 * 24 * 3600
 
 
 class PersonMiddleware:
@@ -93,9 +95,11 @@ def healthz():
 
 
 @app.get("/api/state")
-def state():
+def state(request: Request):
     leute = config.personen()
-    kurz = [{"id": p["id"], "name": p["name"], "geschuetzt": p["geschuetzt"]} for p in leute]
+    gemerkt = config.remembered(request.cookies.get(MERK_COOKIE))
+    kurz = [{"id": p["id"], "name": p["name"], "geschuetzt": p["geschuetzt"], "gemerkt": p["id"] in gemerkt}
+            for p in leute]
     try:
         s = config.load()
     except config.KeinePerson:
@@ -132,27 +136,55 @@ def person_neu(name: str = Body(...), notes_dir: str | None = Body(None), passwo
 
 
 @app.post("/api/person/waehlen")
-def person_waehlen(id: str = Body(...), passwort: str = Body("")):
-    return _anmelden(config.login(id, passwort))
+def person_waehlen(request: Request, id: str = Body(...), passwort: str = Body(""), merken: bool = Body(False)):
+    gemerkt = config.remembered(request.cookies.get(MERK_COOKIE))
+    if not passwort and id in gemerkt:
+        value = gemerkt[id]  # auf diesem Gerät gemerkt: ohne Passwort
+    else:
+        value = config.login(id, passwort)
+    resp = _anmelden(value)
+    if merken:
+        gemerkt[id] = value
+        _merken(resp, gemerkt)
+    return resp
 
 
 def _anmelden(value: str) -> JSONResponse:
     resp = JSONResponse({"ok": True})
-    resp.set_cookie(PERSON_COOKIE, value, max_age=10 * 365 * 24 * 3600, httponly=True, samesite="lax")
+    resp.set_cookie(PERSON_COOKIE, value, max_age=EWIG, httponly=True, samesite="lax")
     return resp
 
 
+def _merken(resp: Response, gemerkt: dict[str, str]) -> None:
+    if gemerkt:
+        resp.set_cookie(MERK_COOKIE, "-".join(gemerkt.values()), max_age=EWIG, httponly=True, samesite="lax")
+    else:
+        resp.delete_cookie(MERK_COOKIE)
+
+
 @app.post("/api/person/abmelden")
-def person_abmelden():
+def person_abmelden(request: Request):
+    """Abmelden heißt auch: auf diesem Gerät vergessen."""
+    gemerkt = config.remembered(request.cookies.get(MERK_COOKIE))
+    try:
+        gemerkt.pop(config.current()["id"], None)
+    except config.KeinePerson:
+        pass
     resp = JSONResponse({"ok": True})
     resp.delete_cookie(PERSON_COOKIE)
+    _merken(resp, gemerkt)
     return resp
 
 
 @app.post("/api/person/passwort")
-def person_passwort(id: str = Body(...), neu: str = Body(""), alt: str = Body("")):
+def person_passwort(request: Request, id: str = Body(...), neu: str = Body(""), alt: str = Body("")):
+    gemerkt = config.remembered(request.cookies.get(MERK_COOKIE))
     value = config.set_password(id, neu, alt)
-    return _anmelden(value or config.session_value(config.current()["id"]))
+    resp = _anmelden(value or config.session_value(config.current()["id"]))
+    if value and id in gemerkt:  # neues Passwort: hier weiter gemerkt
+        gemerkt[id] = value
+        _merken(resp, gemerkt)
+    return resp
 
 
 @app.post("/api/person/umbenennen")
