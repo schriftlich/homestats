@@ -2,7 +2,7 @@ manifestVersion: 1
 id: homestats-notizen
 category: files
 name: Notizen
-version: "0.7.1"
+version: "0.7.2"
 tagline: Schlankes Notion mit reinen Markdown-Dateien auf deinem Umbrel
 icon: https://raw.githubusercontent.com/schriftlich/homestats/main/homestats-notizen/icon.svg
 description: >-
@@ -23,13 +23,10 @@ description: >-
 
   Die Oberfläche ist durch die Umbrel-Anmeldung geschützt, der KI-Zugang durch eigene Tokens.
 releaseNotes: >-
-  - Notizen läuft jetzt ohne Umbrel-Anmeldung, mit eigener Anmeldung pro Person: Die Home-Bildschirm-App auf iPhone und iPad startet damit ohne Safari-Leiste
+  - „Auf diesem Gerät merken“ beim Anmelden: Danach wechselst du auf diesem Gerät ohne Passwort zwischen den gemerkten Personen; „Abmelden“ vergisst es wieder
 
 
-  - Beim ersten Öffnen mit dem Umbrel-Standardpasswort anmelden (Rechtsklick auf das App-Symbol), dann das eigene Passwort festlegen; das Standardpasswort hilft auch bei vergessenem Passwort
-
-
-  - Passwörter pro Person, geschützte Personen kann nur die Person selbst ändern, „Abmelden“ im Personen-Menü
+  - Der Anmeldehinweis beschreibt jetzt genau, wo Umbrel das Standardpasswort zeigt (lange auf das Notizen-Symbol drücken → Einstellungen → Standard-Zugangsdaten)
 
 developer: schriftlich
 website: https://github.com/schriftlich/homestats
