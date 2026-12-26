@@ -2,7 +2,7 @@ manifestVersion: 1
 id: homestats-noten
 category: media
 name: Notenblatt
-version: "0.1.0"
+version: "0.2.0"
 tagline: Auf dem Klavier spielen, exakt als Noten aufschreiben und drucken
 icon: https://raw.githubusercontent.com/schriftlich/homestats/main/homestats-noten/icon.svg
 description: >-
@@ -23,7 +23,25 @@ description: >-
   Mikrofon und MIDI gibt der Browser nur auf der gesicherten Seite (Port 8751) frei, die App
   führt dorthin. Notenblatt ist im Heimnetz ohne Anmeldung erreichbar.
 releaseNotes: >-
-  - Erste Version: auf dem Klavier gespielte Melodien exakt als Noten aufschreiben, bearbeiten, anhören und als Notenblatt drucken
+  - Frei spielen ohne Metronom: Die App erkennt das Tempo aus dem Spiel und folgt leichten Schwankungen; „Nach Metronom“ bleibt wählbar
+
+
+  - Auftakt: Die erste Note kann auf jedem Schlag des Takts beginnen
+
+
+  - Notenwerte nach der Aufnahme mit einem Tipp verdoppeln oder halbieren
+
+
+  - Mikrofon: Tonlängen echter Klaviere werden besser erkannt
+
+
+  - Tiefe Melodien stehen automatisch im Bassschlüssel
+
+
+  - Originalaufnahme anhören und als Datei sichern
+
+
+  - iPhone und iPad: Ton auch bei eingeschaltetem Stummschalter
 
 developer: schriftlich
 website: https://github.com/schriftlich/homestats
