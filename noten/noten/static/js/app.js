@@ -2,9 +2,9 @@ import {
   TAKTE, ende, kopie, leeren, neuesStueck, normalisieren, sekProTick, setzen, stimmenVon,
   taktEinfuegen, taktLoeschen, vorzeichenErkennen,
 } from "./modell.js";
-import { quantisieren } from "./quantisierung.js";
+import { freiQuantisieren, quantisieren } from "./quantisierung.js";
 import { nachAbc } from "./abc.js";
-import { audio, ausgabeVerzug, hoerzeit, kanal, klick, ton } from "./klang.js";
+import { audio, ausgabeVerzug, hoerzeit, kanal, klick, sitzung, ton } from "./klang.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, eig = {}, ...kinder) => { const e = Object.assign(document.createElement(tag), eig); e.append(...kinder); return e; };
@@ -235,7 +235,7 @@ function bedienung() {
   }
   $("schreiben").setAttribute("aria-pressed", String(schreibt));
   for (const [id, aus] of [["hoeher", !gewaehlt()], ["tiefer", !gewaehlt()], ["weg", !gewaehlt()], ["pause", !schreibt], ["schreiben", false], ["taktrein", false], ["taktweg", false],
-    ["zurueck", !rueck.length], ["vor", !vor.length], ["menue", false], ["drucken", false], ["quelle", false], ["hand", false], ["tempo", false], ["takt", false], ["tonart", false], ["system", false], ["raster", false], ["triolen", false], ["titel", false], ["komponist", false]]) {
+    ["zurueck", !rueck.length], ["vor", !vor.length], ["menue", false], ["drucken", false], ["quelle", false], ["rhythmus", false], ["auftakt", false], ["hand", false], ["tempo", false], ["takt", false], ["tonart", false], ["system", false], ["raster", false], ["triolen", false], ["titel", false], ["komponist", false]]) {
     $(id).disabled = !!lauf || aus;
   }
   $("triolen").disabled ||= takt().schlag !== 24;
@@ -244,6 +244,11 @@ function bedienung() {
   $("aufnahme").querySelector("span").textContent = lauf?.art === "aufnahme" ? "Fertig" : `Aufnehmen ab Takt ${Math.floor(zeiger.t / takt().laenge) + 1}`;
   $("aufnahme").classList.toggle("laeuft", lauf?.art === "aufnahme");
   $("abspielen").textContent = lauf?.art === "spiel" ? "■ Stopp" : "▶ Anhören";
+  const schlaege = takt().laenge / takt().schlag;
+  if ($("auftakt").children.length !== schlaege) {
+    $("auftakt").replaceChildren(...Array.from({ length: schlaege }, (_, i) => el("option", { value: i, textContent: i ? `${i + 1} (Auftakt)` : "1" })));
+  }
+  $("auftaktfeld").hidden = $("rhythmus").value !== "frei";
   $("handfeld").hidden = st.system !== "klavier";
   for (const f of ["titel", "komponist", "tempo"]) if (document.activeElement !== $(f)) $(f).value = st[f];
   $("takt").value = st.takt;
@@ -442,6 +447,7 @@ async function quelleGewaehlt() {
 }
 
 async function mikrofonStarten(ctx) {
+  sitzung("play-and-record");
   const strom = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
   await ctx.audioWorklet.addModule("/static/js/aufnahme-worklet.js");
   const ein = ctx.createMediaStreamSource(strom), knoten = new AudioWorkletNode(ctx, "aufnahme", { numberOfOutputs: 0 });
@@ -452,6 +458,7 @@ async function mikrofonStarten(ctx) {
     stopp() {
       ein.disconnect();
       strom.getTracks().forEach((t) => t.stop());
+      sitzung("playback");
       if (!teile.length) return null;
       const erster = teile[0].frame, letzter = teile[teile.length - 1];
       const pcm = new Float32Array(letzter.frame - erster + letzter.daten.length);
@@ -516,12 +523,15 @@ async function aufnehmen() {
     zeichnen();
     // Beim Aufnehmen einer Hand spielt die andere mit (nicht ins Mikrofon hinein)
     const andere = st.system === "klavier" && h !== "beide" && q !== "mikro" ? st.stimmen[h === "r" ? "l" : "r"].filter((n) => n.s >= start) : [];
-    const ab = ctx.currentTime + 0.5;
-    const plan = planer(ctx, ab, start - L, { klicks: true, noten: andere, mikro: q === "mikro", k: kanal() });
-    const null_ = ab + L * plan.sek;     // Audiozeit von Schlag 1
+    // Ohne Metronom geht es sofort los; zum Mitspielen einer Begleitung braucht es das feste Tempo
+    const frei = $("rhythmus").value === "frei" && !andere.length;
+    const ab = ctx.currentTime + (frei ? 0 : 0.5);
+    const plan = frei ? { geplant: [], sek: sekProTick(st), stopp() {} }
+      : planer(ctx, ab, start - L, { klicks: true, noten: andere, mikro: q === "mikro", k: kanal() });
+    const null_ = frei ? ab : ab + L * plan.sek;     // Audiozeit von Schlag 1
     const toene = [], an = new Map();
     lauf = {
-      art: "aufnahme", mikro, plan, null_, toene, an, start, hand: h, ctx,
+      art: "aufnahme", frei, mikro, plan, null_, toene, an, start, hand: h, ctx,
       ereignis(m, ist, ms) {
         const t = hoerzeit(ms) - null_;
         if (ist) an.set(m, t);
@@ -542,14 +552,17 @@ async function aufnehmen() {
 function anzeige() {
   const z = $("zaehler"), L = takt().laenge, raster = takt().klick;
   z.hidden = false;
+  const { frei } = lauf;
+  z.querySelector(".punkte").hidden = frei;
   z.querySelector(".punkte").replaceChildren(...Array.from({ length: L / raster }, () => el("i")));
   z.querySelector("em").textContent = "Fertig: Leertaste oder roter Knopf";
   const bild = () => {
     if (lauf?.art !== "aufnahme") { z.hidden = true; return; }
     const t = (lauf.ctx.currentTime - ausgabeVerzug() - lauf.null_) / lauf.plan.sek;
     const imTakt = Math.floor((((t % L) + L) % L) / raster);
-    z.classList.toggle("vor", t < 0);
-    z.querySelector("b").textContent = t < 0 ? "Einzähler" : `Takt ${(lauf.start + t) / L + 1 | 0}`;
+    z.classList.toggle("vor", !frei && t < 0);
+    const sek = Math.max(0, Math.floor(t * lauf.plan.sek));
+    z.querySelector("b").textContent = frei ? `Spiel los! ${Math.floor(sek / 60)}:${String(sek % 60).padStart(2, "0")}` : t < 0 ? "Einzähler" : `Takt ${(lauf.start + t) / L + 1 | 0}`;
     [...z.querySelectorAll("i")].forEach((p, i) => p.classList.toggle("an", t >= -L && i === imTakt));
     if (t * lauf.plan.sek > 600) { aufnahmeEnde(); return; }   // höchstens 10 Minuten
     requestAnimationFrame(bild);
@@ -566,13 +579,14 @@ async function aufnahmeEnde() {
   a.wach?.release();
   lauf = { art: "rechnet" };
   bedienung();
-  let roh = a.toene;
+  let roh = a.toene, original = null;
   try {
     if (a.mikro) {
       hinweis("Ich höre mir die Aufnahme genau an …");
       const m = a.mikro.stopp();
       roh = [];
       if (m) {
+        original = wavDatei(m.pcm, m.sr);
         const { versatz, noten } = await toeneErkennen(m.pcm, m.sr, a.plan.geplant.map((t) => t - m.beginn));
         // Ohne hörbare Klicks (Kopfhörer) gilt die vom Browser gemeldete Verzögerung
         const v = versatz ?? ausgabeVerzug() + 0.03;
@@ -585,23 +599,41 @@ async function aufnahmeEnde() {
     return;
   }
   lauf = null;
-  roh = roh.filter((n) => n.on > -12 * a.plan.sek);
+  if (!a.frei) roh = roh.filter((n) => n.on > -12 * a.plan.sek);
   if (!roh.length) {
     bedienung();
     hinweis(a.mikro ? "Ich habe keine Töne gehört. Stell das Gerät näher ans Klavier und prüfe das Mikrofon." : "Es wurde nichts gespielt.");
+    if (original) aufnahmeKnoepfe(original);
     return;
   }
-  hinweis();
-  letzte = { roh, vorher: kopie(st), start: a.start, hand: a.hand, sek: a.plan.sek };
+  letzte = { roh, vorher: kopie(st), start: a.start, hand: a.hand, sek: a.plan.sek, faktor: 1, original };
+  if (a.frei !== ($("rhythmus").value === "frei")) letzte.nurMetronom = true;
   uebernehmen();
 }
 
 /** Schreibt die letzte Aufnahme mit den aktuellen Einstellungen (kürzeste Note, Triolen) ins Stück. */
 function uebernehmen() {
-  const { roh, vorher, start, hand: h, sek } = letzte;
+  const { roh, vorher, start, hand: h, sek, faktor, original, nurMetronom } = letzte;
+  const frei = $("rhythmus").value === "frei" && !nurMetronom;
+  const leer = !vorher.stimmen.r.length && !vorher.stimmen.l.length;
+  let passung = 0;
   aendern(() => {
     st.stimmen = kopie(vorher.stimmen);
-    const neu = quantisieren(roh, { sek, raster: Number($("raster").value), triolen: $("triolen").checked, takt: st.takt, hand: h });
+    const opt = { sek, raster: Number($("raster").value), triolen: $("triolen").checked, takt: st.takt, hand: h };
+    let neu;
+    if (frei) {
+      neu = freiQuantisieren(roh, { ...opt, start: Number($("auftakt").value) * takt().schlag, nahe: leer ? null : vorher.tempo, faktor });
+      if (leer) st.tempo = neu.tempo;
+    } else {
+      neu = quantisieren(roh, opt);
+      ({ passung } = neu);
+      st.tempo = vorher.tempo;
+    }
+    // Tiefe Melodie im leeren Blatt: Bassschlüssel statt vieler Hilfslinien
+    if (leer && st.system === "violin") {
+      const hoehen = neu.r.flatMap((n) => n.p).sort((x, y) => x - y);
+      if (hoehen[hoehen.length >> 1] < 57) st.system = "bass";
+    }
     const L = takt().laenge;
     const bis = start + Math.ceil(Math.max(...[...neu.r, ...neu.l].map((n) => n.s + n.d)) / L) * L;
     for (const v of h === "beide" ? ["r", "l"] : [h]) {
@@ -609,6 +641,40 @@ function uebernehmen() {
     }
     zeiger = { v: h === "l" ? "l" : "r", t: bis };
   }, { behalteAufnahme: true });
+  if (frei) {
+    hinweis(`Erkanntes Tempo: ${leer ? st.tempo : `passend zu ${st.tempo}`}. Notenwerte falsch?`,
+      ["Doppelt so lang", () => { letzte.faktor = Math.min(4, letzte.faktor * 2); uebernehmen(); }],
+      ["Halb so lang", () => { letzte.faktor = Math.max(0.25, letzte.faktor / 2); uebernehmen(); }]);
+  } else if (passung > 2 && !nurMetronom) {
+    hinweis("Das passt nicht gut zum Metronom.", ["Tempo aus dem Spiel erkennen", () => { $("rhythmus").value = "frei"; uebernehmen(); }]);
+  } else hinweis();
+  if (original) aufnahmeKnoepfe(original);
+}
+
+/** Originalton der letzten Mikrofonaufnahme zum Vergleichen (bleibt nur auf diesem Gerät). */
+function aufnahmeKnoepfe(datei) {
+  const h = $("hinweis");
+  if (h.hidden) { h.hidden = false; h.append("Deine Aufnahme:"); }
+  const adresse = URL.createObjectURL(datei), spieler = new Audio(adresse);
+  h.append(
+    el("button", { textContent: "Original anhören", onclick: () => { if (spieler.paused) { spieler.currentTime = 0; spieler.play(); } else spieler.pause(); } }),
+    el("button", { textContent: "Original sichern", onclick: async () => {
+      const f = new File([datei], "aufnahme.wav", { type: "audio/wav" });
+      if (navigator.canShare?.({ files: [f] })) await navigator.share({ files: [f] }).catch(() => {});
+      else el("a", { href: adresse, download: f.name }).click();
+    } }),
+  );
+}
+
+function wavDatei(pcm, sr) {
+  const b = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+  const text = (o, s) => [...s].forEach((z, i) => b.setUint8(o + i, z.charCodeAt(0)));
+  text(0, "RIFF"); b.setUint32(4, 36 + pcm.length * 2, true); text(8, "WAVEfmt ");
+  b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, sr, true);
+  b.setUint32(28, sr * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true);
+  text(36, "data"); b.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 32767, true);
+  return new Blob([b.buffer], { type: "audio/wav" });
 }
 
 // ---------- Anhören ----------
@@ -706,6 +772,8 @@ $("oktrunter").onclick = () => { tiefste = Math.max(24, tiefste - 12); klaviatur
 $("oktrauf").onclick = () => { tiefste = Math.min(84, tiefste + 12); klaviaturBauen(); };
 $("quelle").onchange = quelleGewaehlt;
 $("hand").onchange = () => { zeiger.v = zeigerStimme(); markieren(); bedienung(); };
+$("rhythmus").onchange = () => { localStorage.setItem("noten-rhythmus", $("rhythmus").value); if (letzte) uebernehmen(); bedienung(); };
+$("auftakt").onchange = () => { if (letzte) uebernehmen(); };
 $("raster").onchange = $("triolen").onchange = () => { localStorage.setItem("noten-raster", $("raster").value); if (letzte) uebernehmen(); };
 for (const f of ["titel", "komponist"]) {
   $(f).oninput = () => { st[f] = $(f).value; vormerken(); };
@@ -731,6 +799,7 @@ addEventListener("resize", () => { if (innerWidth !== breiteAlt && !matchMedia("
 
 const q0 = localStorage.getItem("noten-quelle");
 if (q0) $("quelle").value = q0;
+$("rhythmus").value = localStorage.getItem("noten-rhythmus") || "frei";
 $("raster").value = localStorage.getItem("noten-raster") || "6";
 klaviaturBauen();
 konfig = await api("/api/konfig").catch(() => konfig);

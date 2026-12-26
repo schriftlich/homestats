@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { neuesStueck, normalisieren, setzen, taktEinfuegen, taktLoeschen, vorzeichenErkennen } from "../noten/static/js/modell.js";
-import { quantisieren } from "../noten/static/js/quantisierung.js";
+import { freiQuantisieren, quantisieren } from "../noten/static/js/quantisierung.js";
 import { nachAbc, schreibweise, zerlegen } from "../noten/static/js/abc.js";
 import { analysieren, klickVersatz, KLICK_HZ } from "../noten/static/js/mikro.js";
 
@@ -155,4 +155,54 @@ test("Mikrofon: Stille und reine Klicks ergeben keine Noten", () => {
   const still = klavier([{ midi: 60, on: 0, off: 4 }], 48000, { klicks }).map((v, i) => v * 0);
   assert.deepEqual(analysieren(still, 48000), []);
   assert.equal(klickVersatz(still, 48000, klicks), null);
+});
+
+// "Mary's Boy Child", Takt 17-20, linke Hand: erster echter Versuch am Klavier, gespielt mit etwa 115
+const MARY = [[48, 0, 24], [52, 36, 12], [55, 48, 24], [48, 72, 12], [53, 84, 12], [57, 132, 12], [60, 144, 24], [59, 168, 12], [57, 180, 12],
+  [55, 192, 12], [55, 228, 12], [53, 240, 12], [52, 252, 12], [50, 264, 12], [48, 276, 12], [57, 324, 12], [55, 336, 24], [55, 360, 24]]
+  .map(([p, s, d]) => ({ s, d, p: [p] }));
+
+test("frei gespielt: Tempo wird erkannt, auch wenn es schwankt", () => {
+  for (const bpm of [70, 90, 115, 130]) for (let seed = 1; seed <= 15; seed++) {
+    const roh = spielen(MARY, 60 / bpm / 24, { seed, streuung: 0.018 });
+    const dehnen = (t) => t * (1 + 0.012 * t / 10) + 3;  // wird langsamer; beginnt irgendwann
+    const q = freiQuantisieren(roh.map((n) => ({ ...n, on: dehnen(n.on), off: dehnen(n.off) })), { raster: 6, takt: "4/4", hand: "r" });
+    assert.equal(kurz(q.r), kurz(MARY), `bpm ${bpm} seed ${seed} -> ${q.tempo}`);
+    assert.ok(Math.abs(q.tempo / bpm - 1) < 0.06, `${bpm} -> ${q.tempo}`);
+  }
+});
+
+test("frei gespielt: Notenwerte verdoppeln/halbieren, Auftakt, falsches Metronomtempo fällt auf", () => {
+  const sek = 60 / 115 / 24, roh = spielen(MARY, sek), o = { raster: 6, takt: "4/4", hand: "l" };
+  assert.equal(freiQuantisieren(roh, { ...o, faktor: 2 }).l[1].s, 72);
+  assert.equal(freiQuantisieren(roh, { ...o, faktor: 0.5 }).l[1].s, 18);
+  assert.equal(freiQuantisieren(roh, { ...o, start: 72 }).l[1].s, 108);
+  assert.ok(quantisieren(roh, { ...o, sek: 60 / 80 / 24 }).passung > 2);
+  assert.ok(quantisieren(roh, { ...o, sek }).passung < 1);
+  assert.equal(freiQuantisieren([{ on: 1, off: 2, midi: 60 }], o).l.length, 1);
+  assert.deepEqual(freiQuantisieren([], o).l, []);
+});
+
+test("Mikrofon: echtes Klavier im Raum (Hall, schneller Anfangsausklang, Schwebung)", () => {
+  const sek = 60 / 115 / 24, sr = 48000;
+  const roh = spielen(MARY, sek, { streuung: 0.012, halten: 0.85 }).map((n) => ({ ...n, on: n.on + 1, off: n.off + 1 }));
+  const x = klavier(roh.map((n) => ({ ...n })), sr, { rauschen: 0.003, verstimmung: -0.15 });
+  for (const n of roh) {              // Anfangsausklang + Schwebung
+    const a = Math.round(n.on * sr), b = Math.round((n.off + 0.3) * sr);
+    const naechste = roh.find((m) => m.on > n.on);
+    for (let i = a; i < Math.min(b, naechste ? naechste.on * sr : b); i++) {
+      const t = (i - a) / sr;
+      x[i] *= (0.45 + 0.55 * Math.exp(-t / 0.07)) * (1 + 0.25 * Math.sin(2 * Math.PI * 3 * t));
+    }
+  }
+  const hall = new Float32Array(x.length);
+  for (const [ms, g] of [[29.7, 0.81], [37.1, 0.77], [41.1, 0.75], [43.7, 0.74]]) {
+    const d = Math.round((ms * sr) / 1000), c = new Float32Array(x.length);
+    for (let i = 0; i < x.length; i++) { c[i] = x[i] + (i >= d ? g * c[i - d] : 0); if (i >= d) hall[i] += c[i - d]; }
+  }
+  const pcm = x.map((v, i) => v + 0.06 * hall[i]);
+  const q = freiQuantisieren(analysieren(pcm, sr), { raster: 6, takt: "4/4", hand: "r" });
+  assert.equal(q.r.map((n) => `${n.s}:${n.p}`).join(" "), MARY.map((n) => `${n.s}:${n.p}`).join(" "));
+  const falsch = q.r.filter((n, i) => n.d !== MARY[i].d).length;
+  assert.ok(falsch <= 2, `${falsch} Längen falsch: ${kurz(q.r)}`);
 });

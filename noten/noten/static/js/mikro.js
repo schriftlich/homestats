@@ -204,8 +204,11 @@ export function analysieren(pcm, srRoh) {
     const nachher = Math.max(...rms.slice(st.a + 1, st.a + 7)), vorher = rms[Math.max(0, st.a - 4)];
     let off = grenze;
     for (let j = st.a + 9; j < grenze; j++) {
-      const spaeter = rms[Math.min(n - 1, j + 6)];
-      if (rms[j] < leise || spaeter < 0.45 * rms[j]) { off = Math.min(grenze, j + 2); break; }
+      // Dämpfer: steiler Abfall, der auch so bleibt. Der schnelle Ausklang direkt nach dem
+      // Anschlag und Schwebungen der Saiten sind flacher oder erholen sich wieder.
+      let danach = 0;
+      for (let q = j + 10; q < Math.min(grenze, j + 22); q++) danach = Math.max(danach, rms[q]);
+      if (rms[j] < leise || (j + 12 < grenze && danach < 0.27 * rms[j])) { off = Math.min(grenze, j + 2); break; }
     }
     // Gleicher Ton, ohne lauter zu werden: kein neuer Anschlag
     if (vor && vor.midi === st.midi && nachher < 1.2 * vorher && st.a - vor.offR < 3) { vor.offR = off; vor.off = off * dt; return; }

@@ -3,7 +3,13 @@ import { KLICK_HZ } from "./mikro.js";
 
 let ctx, aus, welle;
 
+/** iPhone/iPad: Ton auch bei Stummschalter; mit Mikrofon muss die Sitzung beides können. */
+export function sitzung(art) {
+  try { if (navigator.audioSession) navigator.audioSession.type = art; } catch { /* ältere Geräte */ }
+}
+
 export async function audio() {
+  if (!ctx) sitzung("playback");
   if (!ctx) {
     ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
     const komp = ctx.createDynamicsCompressor();

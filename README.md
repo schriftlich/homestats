@@ -247,10 +247,10 @@ Schlankes Notion auf dem Umbrel: Seiten mit Unterseiten, Editor mit Tabellen, Au
 
 Eigene Melodien einspielen und als Notenblatt ausdrucken.
 
-- **Aufnehmen:** Tempo und Takt einstellen, *Aufnehmen* drücken, einen Takt Einzähler abwarten, zum Metronom spielen, *Fertig*. Die Noten stehen dann ab dem angezeigten Takt im Blatt. Wer eine Stelle neu einspielen will, tippt vorher auf eine Note in diesem Takt.
+- **Aufnehmen:** Takt einstellen, *Aufnehmen* drücken, spielen, *Fertig*. Bei *Rhythmus: Frei spielen* erkennt die App das Tempo aus dem Spiel und folgt leichten Schwankungen; die erste Note liegt auf dem unter *Erste Note auf Schlag* gewählten Schlag (Auftakt). Doppelt und halb so schnell sind am Klang nicht unterscheidbar, dafür gibt es danach *Doppelt/Halb so lang*. Mit *Nach Metronom* gibt es einen Takt Einzähler und das eingestellte Tempo gilt fest; ebenso, wenn beim Aufnehmen die andere Hand mitspielt. Die Noten stehen dann ab dem angezeigten Takt im Blatt. Wer eine Stelle neu einspielen will, tippt vorher auf eine Note in diesem Takt.
 - **Instrument:**
   - *E-Piano (USB/MIDI)*: am genauesten, auch Akkorde und beide Hände. Braucht Chrome oder Edge an Computer oder Android; Safari kann kein MIDI.
-  - *Klavier (Mikrofon)*: für echte Klaviere, **einstimmig**. Der Metronomklick liegt bei 7,5 kHz über dem ausgewerteten Bereich und dient zugleich zum Messen der Verzögerung, darf also laut mitlaufen.
+  - *Klavier (Mikrofon)*: für echte Klaviere, **einstimmig**. Der Metronomklick liegt bei 7,5 kHz über dem ausgewerteten Bereich und dient zugleich zum Messen der Verzögerung, darf also laut mitlaufen. Nach der Aufnahme lässt sich der Originalton anhören und als WAV sichern (er wird nicht auf dem Umbrel gespeichert).
   - *Tasten am Bildschirm* oder Computertastatur (A = c¹, W = cis¹, S = d¹ …).
 - **Genauigkeit:** *Kürzeste Note* und *Triolen* legen das Raster fest und lassen sich auch direkt nach der Aufnahme noch umstellen; die Aufnahme wird dann neu ausgewertet. Kurzes Absetzen vor dem nächsten Ton gilt nicht als Pause.
 - **Schreiben:** *✎ Schreiben*, Notenwert wählen, Taste drücken. Ohne *Schreiben* ändert der Notenwert-Knopf die angetippte Note, ↑/↓ die Tonhöhe.

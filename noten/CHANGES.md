@@ -1,1 +1,7 @@
-- Erste Version: auf dem Klavier gespielte Melodien exakt als Noten aufschreiben, bearbeiten, anhören und als Notenblatt drucken
+- Frei spielen ohne Metronom: Die App erkennt das Tempo aus dem Spiel und folgt leichten Schwankungen; „Nach Metronom“ bleibt wählbar
+- Auftakt: Die erste Note kann auf jedem Schlag des Takts beginnen
+- Notenwerte nach der Aufnahme mit einem Tipp verdoppeln oder halbieren
+- Mikrofon: Tonlängen echter Klaviere werden besser erkannt
+- Tiefe Melodien stehen automatisch im Bassschlüssel
+- Originalaufnahme anhören und als Datei sichern
+- iPhone und iPad: Ton auch bei eingeschaltetem Stummschalter
