@@ -7,3 +7,4 @@ app/data/
 *.sqlite3
 notizen/frontend/node_modules/
 notizen/notizen/static/dist/
+noten/data-dev/

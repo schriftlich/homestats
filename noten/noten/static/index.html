@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notenblatt</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="kopf ui">
+  <button id="menue" aria-haspopup="dialog">☰ <span>Meine Stücke</span></button>
+  <input id="titel" placeholder="Titel des Stücks" maxlength="200" aria-label="Titel">
+  <input id="komponist" placeholder="Komponist" maxlength="200" aria-label="Komponist">
+  <span id="status" role="status"></span>
+  <button id="drucken">Drucken / PDF</button>
+</header>
+
+<section class="leiste ui" aria-label="Aufnahme und Einstellungen">
+  <button id="aufnahme" class="rot"><i></i><span>Aufnehmen</span></button>
+  <button id="abspielen">▶ Anhören</button>
+  <button id="zurueck" title="Rückgängig (Strg+Z)" aria-label="Rückgängig">↶</button>
+  <button id="vor" title="Wiederholen (Strg+Umschalt+Z)" aria-label="Wiederholen">↷</button>
+  <button id="mehr" aria-expanded="false" aria-controls="regler">⚙ Einstellungen</button>
+  <div id="regler" class="regler">
+  <label>Ich spiele auf
+    <select id="quelle">
+      <option value="tasten">Tasten am Bildschirm</option>
+      <option value="midi">E-Piano (USB/MIDI)</option>
+      <option value="mikro">Klavier (Mikrofon)</option>
+    </select></label>
+  <label id="handfeld">Hand
+    <select id="hand">
+      <option value="r">rechte</option><option value="l">linke</option><option value="beide">beide</option>
+    </select></label>
+  <label>Tempo <input id="tempo" type="number" min="30" max="240" step="1" inputmode="numeric"></label>
+  <label>Takt <select id="takt"><option>4/4</option><option>3/4</option><option>2/4</option><option>6/8</option></select></label>
+  <label>Tonart <select id="tonart"></select></label>
+  <label>Notensystem
+    <select id="system">
+      <option value="violin">Violinschlüssel</option><option value="bass">Bassschlüssel</option>
+      <option value="klavier">Klavier (beide Hände)</option>
+    </select></label>
+  <label>Kürzeste Note
+    <select id="raster"><option value="12">Achtel</option><option value="6">Sechzehntel</option><option value="3">Zweiunddreißigstel</option></select></label>
+  <label class="haken"><input id="triolen" type="checkbox"> Triolen</label>
+  </div>
+</section>
+
+<div id="hinweis" class="hinweis ui" hidden></div>
+
+<div id="zaehler" class="zaehler ui" hidden aria-live="off"><b></b><span class="punkte"></span><em></em></div>
+
+<main><div class="blatt"><div id="blatt"></div></div></main>
+
+<footer class="unten ui">
+  <div class="palette">
+    <button id="schreiben" aria-pressed="false" title="Notenwert wählen, dann Tasten drücken">✎ Schreiben</button>
+    <div id="werte" class="werte" role="group" aria-label="Notenwert"></div>
+    <button id="pause">Pause</button>
+    <button id="hoeher" title="Halbton höher (↑)" aria-label="Halbton höher">↑</button>
+    <button id="tiefer" title="Halbton tiefer (↓)" aria-label="Halbton tiefer">↓</button>
+    <button id="weg" title="Entf">Note löschen</button>
+    <button id="taktrein">+ Takt</button>
+    <button id="taktweg">− Takt</button>
+    <span class="oktave"><button id="oktrunter" aria-label="Tastatur tiefer">◀</button> Tasten <button id="oktrauf" aria-label="Tastatur höher">▶</button></span>
+  </div>
+  <div id="klaviatur" class="klaviatur"></div>
+</footer>
+
+<dialog id="stuecke">
+  <h2>Meine Stücke</h2>
+  <button id="neu" class="haupt">+ Neues Stück</button>
+  <ul id="liste"></ul>
+  <form method="dialog"><button>Schließen</button></form>
+</dialog>
+
+<script src="/static/vendor/abcjs-basic-min.js"></script>
+<script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

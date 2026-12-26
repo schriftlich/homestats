@@ -1,0 +1,35 @@
+version: "3.7"
+
+services:
+  app_proxy:
+    environment:
+      # Format: <app-id>_<service-name>_1
+      APP_HOST: homestats-noten_web_1
+      APP_PORT: 8080
+      # Ohne Umbrel-Anmeldung: Der HTTPS-Port unten läuft ohnehin am Umbrel-Proxy vorbei, und so
+      # braucht ein Kind kein Umbrel-Passwort. Gespeichert werden nur Musikstücke.
+      PROXY_AUTH_ADD: "false"
+
+  web:
+    # Wird von .github/workflows/release-noten.yml beim Release auf Tag + Digest gesetzt.
+    image: ghcr.io/schriftlich/homestats-noten:0.1.0
+    user: "1000:1000"
+    init: true
+    restart: on-failure
+    stop_grace_period: 10s
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      # HTTPS mit eigenem Zertifikat: Browser geben Mikrofon und MIDI nur auf HTTPS-Seiten frei.
+      - "8751:8443"
+    environment:
+      TZ: Europe/Berlin
+      NOTEN_HOSTNAME: ${DEVICE_DOMAIN_NAME}
+      NOTEN_HTTPS_PORT: "8751"
+    volumes:
+      - ${APP_DATA_DIR}/data/db:/data

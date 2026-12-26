@@ -96,3 +96,18 @@ jobs:
         working-directory: notizen
       - name: Docker-Image bauen (ohne Push)
         run: docker build -t notizen-test notizen
+
+  test-noten:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -r noten/requirements-dev.txt
+      - run: python -m pytest -q
+        working-directory: noten
+      - run: node --test tests/kern.test.mjs
+        working-directory: noten
+      - name: Docker-Image bauen (ohne Push)
+        run: docker build -t noten-test noten

@@ -1,0 +1,1 @@
+- Erste Version: auf dem Klavier gespielte Melodien exakt als Noten aufschreiben, bearbeiten, anhören und als Notenblatt drucken

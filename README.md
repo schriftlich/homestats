@@ -1,6 +1,6 @@
 # HomeStats – eigene Apps für Umbrel
 
-Dieses Repo ist ein **Umbrel Community App Store** mit sieben Apps:
+Dieses Repo ist ein **Umbrel Community App Store** mit acht Apps:
 
 - **Zählerstände** – Zählerstände für Gas, Wasser und Strom erfassen und auswerten: Verbrauch pro Monat, Kosten, Vorjahresvergleich und eine Hochrechnung gegen deine Abschläge (Nachzahlung oder Guthaben).
 - **Gemeindeverzeichnis** – Haushalte und Personen der Gemeinde pflegen, Mitgliederliste als PDF. Siehe [Gemeindeverzeichnis](#gemeindeverzeichnis).
@@ -9,6 +9,7 @@ Dieses Repo ist ein **Umbrel Community App Store** mit sieben Apps:
 - **Tagesform** – Suunto-Daten (Schlaf, Erholung, Aktivität, Training) für mehrere Personen, mit Zugang für KI-Assistenten per MCP. Siehe [Tagesform](#tagesform).
 - **Edelmetall** – Münzen und Barren mit Kaufpreis, Live-Kurs, Wertentwicklung, realistischem Verkaufswert und Steuerfrist. Siehe [Edelmetall](#edelmetall).
 - **Notizen** – schlankes Notion mit reinen Markdown-Dateien: Seitenbaum, Editor mit Tabellen und Aufgaben, Links, Suche, KI-Zugang per MCP. Siehe [Notizen](#notizen).
+- **Notenblatt** – auf dem Klavier (E-Piano, Mikrofon oder Bildschirmtasten) gespielte Melodien exakt als Noten aufschreiben, bearbeiten und drucken. Siehe [Notenblatt](#notenblatt).
 
 ```
 umbrel-app-store.yml              Store-ID "homestats"
@@ -26,6 +27,8 @@ homestats-edelmetall/             Umbrel-Paket Edelmetall
 edelmetall/                       Quellcode Edelmetall (FastAPI, SQLite, Chart.js) + Dockerfile
 homestats-notizen/                Umbrel-Paket Notizen
 notizen/                          Quellcode Notizen (FastAPI, Markdown-Dateien, Milkdown-Editor) + Dockerfile
+homestats-noten/                  Umbrel-Paket Notenblatt
+noten/                            Quellcode Notenblatt (FastAPI, SQLite, abcjs) + Dockerfile
 .github/workflows/                CI (Tests) und Releases (Multi-Arch-Images nach ghcr.io)
 docker-compose.dev.yml            Zählerstände lokal starten mit Beispieldaten
 ```
@@ -239,3 +242,22 @@ Schlankes Notion auf dem Umbrel: Seiten mit Unterseiten, Editor mit Tabellen, Au
 - Lokal testen: `cd notizen && pip install -r requirements-dev.txt && python -m pytest -q`
 - Lokal starten: `cd notizen/frontend && npm ci && npm run build`, dann in `notizen/`: `NOTIZEN_DATA_DIR=./data-dev NOTIZEN_HOME=./data-dev/home NOTIZEN_EXTERNAL=./data-dev/extern uvicorn notizen.main:app --reload` (Editor-Entwicklung mit Hot Reload: zusätzlich `npm run dev -- --port 5173` im Ordner `frontend`).
 - Release: `notizen/VERSION` erhöhen, `notizen/CHANGES.md` füllen, nach `main` pushen (wie bei Tagesform). Beim ersten Release das Package `homestats-notizen` auf GitHub öffentlich stellen.
+
+## Notenblatt
+
+Eigene Melodien einspielen und als Notenblatt ausdrucken.
+
+- **Aufnehmen:** Tempo und Takt einstellen, *Aufnehmen* drücken, einen Takt Einzähler abwarten, zum Metronom spielen, *Fertig*. Die Noten stehen dann ab dem angezeigten Takt im Blatt. Wer eine Stelle neu einspielen will, tippt vorher auf eine Note in diesem Takt.
+- **Instrument:**
+  - *E-Piano (USB/MIDI)*: am genauesten, auch Akkorde und beide Hände. Braucht Chrome oder Edge an Computer oder Android; Safari kann kein MIDI.
+  - *Klavier (Mikrofon)*: für echte Klaviere, **einstimmig**. Der Metronomklick liegt bei 7,5 kHz über dem ausgewerteten Bereich und dient zugleich zum Messen der Verzögerung, darf also laut mitlaufen.
+  - *Tasten am Bildschirm* oder Computertastatur (A = c¹, W = cis¹, S = d¹ …).
+- **Genauigkeit:** *Kürzeste Note* und *Triolen* legen das Raster fest und lassen sich auch direkt nach der Aufnahme noch umstellen; die Aufnahme wird dann neu ausgewertet. Kurzes Absetzen vor dem nächsten Ton gilt nicht als Pause.
+- **Schreiben:** *✎ Schreiben*, Notenwert wählen, Taste drücken. Ohne *Schreiben* ändert der Notenwert-Knopf die angetippte Note, ↑/↓ die Tonhöhe.
+- **Klavier (beide Hände):** Hände nacheinander aufnehmen (die andere spielt mit) oder zusammen (getrennt beim c¹). Je Hand gibt es eine Stimme: gleichzeitig beginnende Töne werden ein Akkord mit gemeinsamer Länge.
+- **HTTPS:** Browser geben Mikrofon und MIDI nur auf HTTPS-Seiten frei. Die App bringt dafür einen eigenen Port mit selbst signiertem Zertifikat mit (`https://umbrel.local:8751`), die Browser-Warnung bestätigt man einmal.
+- **Anmeldung:** keine. Wer im Heimnetz ist, kann die Stücke lesen und ändern. Port 8751 nicht ins Internet freigeben.
+- **Daten:** `~/umbrel/app-data/homestats-noten/data/db/noten.db`. Gelöschte Stücke werden nach 30 Tagen endgültig entfernt.
+- Lokal testen: `cd noten && pip install -r requirements-dev.txt && python -m pytest -q && node --test tests/kern.test.mjs`
+- Lokal starten: `NOTEN_DATA_DIR=./data-dev NOTEN_HTTPS_PORT=8443 python -m noten` (auf `localhost` gehen Mikrofon und MIDI auch ohne HTTPS)
+- Release: `noten/VERSION` erhöhen, `noten/CHANGES.md` füllen, nach `main` pushen (wie bei Tagesform). Beim ersten Release das Package `homestats-noten` auf GitHub öffentlich stellen.
