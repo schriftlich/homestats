@@ -23,7 +23,7 @@ description: >-
   Mikrofon und MIDI gibt der Browser nur auf der gesicherten Seite (Port 8751) frei, die App
   führt dorthin. Notenblatt ist im Heimnetz ohne Anmeldung erreichbar.
 releaseNotes: >-
-  - Erste Version
+  - Erste Version: auf dem Klavier gespielte Melodien exakt als Noten aufschreiben, bearbeiten, anhören und als Notenblatt drucken
 
 developer: schriftlich
 website: https://github.com/schriftlich/homestats
